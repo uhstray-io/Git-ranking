@@ -113,15 +113,24 @@ Research on candidate sources happens separately (a survey is planned at
 - **Platform:** Cloudflare Workers with Workers Static Assets, configured via `wrangler.jsonc`.
 - **Language and tooling:** TypeScript, Vitest in workerd (`@cloudflare/vitest-plugin`),
   ESLint + Prettier, npm.
+- **Scheduled crawls of list-only sources:** sources that publish only full lists (no per-repo
+  lookup; see [the survey](research/ranking-sources.md), section 4) are crawled on a schedule by
+  **GitHub Actions**, which pushes the results to Cloudflare storage for the Worker to read. This
+  replaces Cron Triggers on Workers Paid, which the survey found would be needed to parse the
+  larger lists within Workers CPU limits. Still open: which storage (KV, D1 or R2), and each
+  source's schedule and processing (see open decisions 2 and 3).
 
 ## Open decisions
 
 1. **Ranking sources.** Which external lists or sites to include, and how to get each one's data
    (official API, published dataset, scraping and its terms of use).
-2. **Fetching model.** Look up live per request, or precompute on a schedule (Cron Triggers,
-   Queues, Workflows) and serve stored results.
-3. **Caching and storage.** Cache API, Workers KV, D1, R2 or a mix; TTLs per source; how stale
-   data is shown.
+2. **Fetching model.** Scheduled crawls of list-only sources run in GitHub Actions (decided,
+   above). Still open: the per-source plan (which sources, schedule, parsing, how Actions
+   authenticates to push to Cloudflare), and for sources with a per-repo API, whether to look up
+   live per request with a cache or also precompute.
+3. **Caching and storage.** Where crawled results land (Workers KV, D1 or R2), and the Cache
+   API or KV for per-request lookups; TTLs per source; how stale data and "last crawled" times
+   are shown.
 4. **Rate limits and abuse.** Limits toward upstream sources (and GitHub, if used) and for our
    own visitors; whether an API token is needed.
 5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,

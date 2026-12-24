@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { githubUrl, isValidOwner, isValidRepoName, parseRepoPath } from "../src/github";
+import {
+  githubUrl,
+  isValidOwner,
+  isValidRepoName,
+  parseRepoInput,
+  parseRepoPath,
+} from "../src/github";
 
 describe("isValidOwner", () => {
   it.each(["a", "octocat", "Octo-Cat", "a1-b2-c3", "0", "a".repeat(39)])("accepts %j", (owner) => {
@@ -99,5 +105,58 @@ describe("githubUrl", () => {
     expect(githubUrl({ owner: "octocat", repo: "hello-world" })).toBe(
       "https://github.com/octocat/hello-world",
     );
+  });
+});
+
+describe("parseRepoInput", () => {
+  const ref = { owner: "octocat", repo: "hello-world" };
+
+  it.each([
+    "https://github.com/octocat/hello-world",
+    "http://github.com/octocat/hello-world",
+    "HTTPS://GitHub.com/octocat/hello-world",
+    "https://www.github.com/octocat/hello-world",
+    "github.com/octocat/hello-world",
+    "www.github.com/octocat/hello-world",
+    "octocat/hello-world",
+    "  octocat/hello-world  ",
+    "octocat/hello-world/",
+    "octocat/hello-world.git",
+    "https://github.com/octocat/hello-world.git",
+    "https://github.com/octocat/hello-world/",
+    "https://github.com/octocat/hello-world/tree/main/src",
+    "github.com/octocat/hello-world/issues/1",
+    "https://github.com/octocat/hello-world?tab=readme-ov-file",
+    "https://github.com/octocat/hello-world#readme",
+    "octocat/hello-world?x=1#y",
+  ])("parses %j", (input) => {
+    expect(parseRepoInput(input)).toEqual(ref);
+  });
+
+  it("preserves casing", () => {
+    expect(parseRepoInput("github.com/OctoCat/Hello-World")).toEqual({
+      owner: "OctoCat",
+      repo: "Hello-World",
+    });
+  });
+
+  it.each([
+    ["empty", ""],
+    ["whitespace only", "   "],
+    ["owner only", "octocat"],
+    ["owner with slash", "octocat/"],
+    ["host only", "https://github.com"],
+    ["host and owner", "https://github.com/octocat"],
+    ["other host", "https://gitlab.com/octocat/hello-world"],
+    ["lookalike host", "https://github.com.evil.example/octocat/hello-world"],
+    ["scheme without github host", "https://octocat/hello-world"],
+    ["other scheme", "ftp://github.com/octocat/hello-world"],
+    ["inner space", "octo cat/hello-world"],
+    ["invalid owner", "-octocat/hello-world"],
+    ["invalid repo", "octocat/.."],
+    ["percent-encoded", "octocat/hello%20world"],
+    ["markup", "<script>alert(1)</script>"],
+  ])("rejects %s", (_label, input) => {
+    expect(parseRepoInput(input)).toBeNull();
   });
 });

@@ -1,16 +1,24 @@
 name: CI
 
+# Pull requests: checks only. Pushes to main (and manual runs on main): checks, then deploy to
+# production with `wrangler deploy`. Deploying needs the repository secrets
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (README "Deploying"); without them the deploy
+# is skipped with a notice instead of failing.
+
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull request runs are cancelled. Runs on main are never cancelled mid-deploy: a
+  # newer run waits, and only the newest waiting run is kept.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -26,3 +34,102 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+
+  # Secrets cannot be used in `if:` directly, so check them here and expose only a boolean.
+  deploy-preflight:
+    name: Deploy preflight
+    needs: check
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.secrets.outputs.configured }}
+    steps:
+      - name: Check deploy secrets
+        id: secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          if [ -z "$missing" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Deploy skipped::Repository secret(s) not set:${missing}. Add them to deploy (README, section Deploying)."
+          {
+            echo "### Deploy skipped"
+            echo
+            echo "Repository secret(s) not set:${missing}."
+            echo "Checks passed; nothing was deployed. See the README section **Deploying**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to production
+    needs: [check, deploy-preflight]
+    if: needs.deploy-preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://gitranking.com
+    # One deploy at a time, never cancelled part-way.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      # Must match vars.PUBLIC_ORIGIN in wrangler.jsonc.
+      SITE_ORIGIN: https://gitranking.com
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      # The wrangler pinned in package-lock.json: the same version `npm run check` and
+      # `npm run build` just used.
+      - name: Deploy with Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      # Non-fatal: the deploy above already succeeded, and on the first deploy the Custom
+      # Domain's DNS record and certificate can take a while to become active. A failure shows
+      # as a warning annotation and in the job summary.
+      - name: Smoke test
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          host="${SITE_ORIGIN#https://}"
+          www_expected="301 ${SITE_ORIGIN}/react/react?from=smoke"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            home=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${SITE_ORIGIN}/" || true)
+            repo=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${SITE_ORIGIN}/react/react" || true)
+            www=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "https://www.${host}/react/react?from=smoke" || true)
+            echo "Attempt ${attempt}: / -> ${home}; /react/react -> ${repo}; www -> ${www}"
+            if [ "$home" = "200" ] && [ "$repo" = "200" ] && [ "$www" = "$www_expected" ]; then
+              echo "### Deployed to ${SITE_ORIGIN}" >> "$GITHUB_STEP_SUMMARY"
+              echo "Smoke test passed: / and /react/react return 200; www redirects to the apex." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            [ "$attempt" = "8" ] || sleep 30
+          done
+          echo "::warning title=Smoke test failed::${SITE_ORIGIN} is not serving as expected yet (last: / -> ${home}; /react/react -> ${repo}; www -> ${www}). Custom Domain DNS/certificates may still be provisioning; re-run this job later."
+          {
+            echo "### Deployed, but the smoke test failed"
+            echo
+            echo "Last results: \`/\` -> ${home}; \`/react/react\` -> ${repo}; www -> ${www} (expected \`${www_expected}\`)."
+            echo "Custom Domain DNS records and certificates can take a while after the first deploy. Re-run this job later; if it keeps failing, check the Worker's Domains & Routes in the Cloudflare dashboard."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

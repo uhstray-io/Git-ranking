@@ -11,22 +11,157 @@ function get(path: string, init?: RequestInit): Promise<Response> {
 }
 
 describe("worker", () => {
-  it("serves the landing page at /", async () => {
-    const res = await get("/");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    const body = await res.text();
-    expect(body).toContain("<h1>Git Ranking</h1>");
-    expect(body).toContain(env.PUBLIC_ORIGIN);
+  describe("homepage", () => {
+    it("serves the homepage at /", async () => {
+      const res = await get("/");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      const body = await res.text();
+      expect(body).toContain('<h1 id="hero-title" class="hero-title">Git Ranking</h1>');
+      expect(body).toContain("See where any GitHub repository ranks across the web.");
+      expect(body).toContain('<link rel="stylesheet" href="/styles.css">');
+      expect(body).toContain('<a class="skip-link" href="#main">');
+    });
+
+    it("shows the hub -> ranking URL swap using PUBLIC_ORIGIN's host", async () => {
+      const body = await (await get("/")).text();
+      const host = new URL(env.PUBLIC_ORIGIN).host;
+      expect(host).toContain("ranking");
+      expect(body).toContain('git<mark class="swap-out">hub</mark>.com/owner/repo');
+      const [before, after] = host.split("ranking");
+      expect(body).toContain(
+        `${before ?? ""}<mark class="swap-in">ranking</mark>${after ?? ""}/owner/repo`,
+      );
+    });
+
+    it("has a labelled GET lookup form that works without JavaScript", async () => {
+      const body = await (await get("/")).text();
+      expect(body).toMatch(/<form class="lookup card" action="\/lookup" method="get"/);
+      expect(body).toContain('<label class="field-label" for="q">GitHub repository link</label>');
+      expect(body).toMatch(/<input [^>]*id="q" name="q" type="text"[^>]* required /);
+      expect(body).toContain('<button class="button" type="submit">');
+      expect(body).not.toContain("<script");
+      expect(body).not.toContain('aria-invalid="true"');
+    });
+
+    it("links example repos to their pages", async () => {
+      const body = await (await get("/")).text();
+      for (const path of [
+        "/torvalds/linux",
+        "/python/cpython",
+        "/rust-lang/rust",
+        "/react/react",
+      ]) {
+        expect(body).toContain(`href="${path}"`);
+      }
+    });
+
+    it("says rankings are coming soon and does not claim data", async () => {
+      const body = await (await get("/")).text();
+      expect(body).toContain("Rankings coming soon");
+      expect(body).toContain("No ranking sites are connected yet.");
+      expect(body).toContain("Not affiliated with or endorsed by GitHub.");
+    });
+
+    it("loads no third-party resources", async () => {
+      const body = await (await get("/")).text();
+      expect(body).not.toMatch(/(?:src|href)="(?:https?:)?\/\/(?!github\.com\/)/);
+    });
   });
 
-  it("serves a placeholder page for /<owner>/<repo>", async () => {
+  describe("lookup", () => {
+    it.each([
+      "https://github.com/octocat/hello-world",
+      "http://github.com/octocat/hello-world",
+      "https://www.github.com/octocat/hello-world",
+      "github.com/octocat/hello-world",
+      "octocat/hello-world",
+      "  octocat/hello-world  ",
+      "https://github.com/octocat/hello-world.git",
+      "https://github.com/octocat/hello-world/tree/main/docs",
+      "https://github.com/octocat/hello-world?tab=readme-ov-file#readme",
+      "github.com/octocat/hello-world/",
+    ])("redirects %j to /octocat/hello-world", async (q) => {
+      const res = await get(`/lookup?q=${encodeURIComponent(q)}`, { redirect: "manual" });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(`${ORIGIN}/octocat/hello-world`);
+    });
+
+    it("preserves the casing the visitor typed", async () => {
+      const res = await get(`/lookup?q=${encodeURIComponent("github.com/OctoCat/Hello-World")}`, {
+        redirect: "manual",
+      });
+      expect(res.headers.get("location")).toBe(`${ORIGIN}/OctoCat/Hello-World`);
+    });
+
+    it.each([
+      "nope",
+      "https://gitlab.com/octocat/hello-world",
+      "https://github.com/octocat",
+      "-bad/repo",
+    ])("re-renders the homepage with a 400 for %j", async (q) => {
+      const res = await get(`/lookup?q=${encodeURIComponent(q)}`, { redirect: "manual" });
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      const body = await res.text();
+      expect(body).toContain('id="q-error" class="field-error" role="alert"');
+      expect(body).toContain("doesn’t look like a GitHub repository");
+      expect(body).toContain('aria-invalid="true"');
+      expect(body).toContain('aria-describedby="q-error q-hint"');
+      expect(body).toContain(`value="${q}"`);
+      expect(body).toContain('<form class="lookup card" action="/lookup" method="get"');
+    });
+
+    it.each(["/lookup", "/lookup?q=", "/lookup?q=%20%20"])(
+      "asks for input when %j is empty",
+      async (path) => {
+        const res = await get(path, { redirect: "manual" });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain("Enter a GitHub repository link");
+      },
+    );
+
+    it("escapes the echoed input (no XSS)", async () => {
+      const q = `"><script>alert(1)</script><img src=x onerror='alert(2)'>&`;
+      const res = await get(`/lookup?q=${encodeURIComponent(q)}`, { redirect: "manual" });
+      expect(res.status).toBe(400);
+      const body = await res.text();
+      expect(body).not.toContain("<script>");
+      expect(body).not.toContain("<img");
+      const escaped =
+        "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=&#39;alert(2)&#39;&gt;&amp;";
+      expect(body).toContain(`value="${escaped}"`);
+      expect(body).toContain(`“${escaped}”`);
+    });
+
+    it("caps how much of a long input is echoed", async () => {
+      const q = "x".repeat(5000);
+      const body = await (await get(`/lookup?q=${q}`)).text();
+      expect(body).toContain(`value="${"x".repeat(500)}"`);
+      expect(body).not.toContain("x".repeat(501));
+    });
+
+    it("answers HEAD on a valid lookup with a bodiless redirect", async () => {
+      const res = await get("/lookup?q=octocat/hello-world", {
+        method: "HEAD",
+        redirect: "manual",
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(`${ORIGIN}/octocat/hello-world`);
+      expect(await res.text()).toBe("");
+    });
+  });
+
+  it("serves a placeholder page for /<owner>/<repo> in the shared layout", async () => {
     const res = await get("/octocat/hello-world");
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain("<h1>octocat/hello-world</h1>");
     expect(body).toContain('href="https://github.com/octocat/hello-world"');
     expect(body).toContain("No ranking sources are connected yet.");
+    expect(body).toContain('<header class="site-header">');
+    expect(body).toContain('<footer class="site-footer">');
+    expect(body).toContain('<link rel="stylesheet" href="/styles.css">');
   });
 
   it("returns JSON when asked", async () => {
@@ -48,7 +183,10 @@ describe("worker", () => {
     async (path) => {
       const res = await get(path);
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("Not found");
+      const body = await res.text();
+      expect(body).toContain("<h1>Not found</h1>");
+      expect(body).toContain('<header class="site-header">');
+      expect(body).toContain('action="/lookup"');
     },
   );
 

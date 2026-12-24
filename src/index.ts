@@ -3,7 +3,7 @@
  * Workers Static Assets before reaching this code; everything else lands here.
  */
 import { githubUrl } from "./github";
-import { renderHome, renderNotFound, renderRepo } from "./pages";
+import { lookupErrorMessage, renderHome, renderNotFound, renderRepo } from "./pages";
 import { lookupAll, rankingSources } from "./rankings/registry";
 import type { RankingSource } from "./rankings/types";
 import { matchRoute } from "./router";
@@ -21,6 +21,13 @@ function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: { ...BASE_HEADERS, "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+function redirect(location: URL): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { ...BASE_HEADERS, location: location.href },
   });
 }
 
@@ -52,6 +59,19 @@ export async function handleRequest(
   switch (route.kind) {
     case "home":
       response = html(renderHome(env.PUBLIC_ORIGIN));
+      break;
+    case "lookup":
+      // Valid input: send the visitor to the canonical repo page (same origin as the request,
+      // so local dev stays local). Invalid: re-render the homepage with an inline error.
+      response = route.repo
+        ? redirect(new URL(`/${route.repo.owner}/${route.repo.repo}`, request.url))
+        : html(
+            renderHome(env.PUBLIC_ORIGIN, {
+              query: route.query,
+              error: lookupErrorMessage(route.query),
+            }),
+            400,
+          );
       break;
     case "repo": {
       const outcomes = await lookupAll(route.repo, sources, { env, fetch: fetch.bind(globalThis) });

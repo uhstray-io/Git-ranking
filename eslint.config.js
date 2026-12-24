@@ -4,7 +4,15 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  globalIgnores(["node_modules/", ".wrangler/", "dist/", "coverage/", "worker-configuration.d.ts"]),
+  globalIgnores([
+    "node_modules/",
+    ".wrangler/",
+    "dist/",
+    "coverage/",
+    "worker-configuration.d.ts",
+    // Agent worktrees live at .claude/worktrees/<name>/ with their own copies of the repo.
+    ".claude/",
+  ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

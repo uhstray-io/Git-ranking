@@ -10,4 +10,9 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
     }),
   ],
+  test: {
+    // Only this checkout's tests: agent worktrees nested at .claude/worktrees/<name>/
+    // carry their own copies of test/.
+    include: ["test/**/*.test.ts"],
+  },
 });

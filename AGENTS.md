@@ -105,9 +105,16 @@ the user (see README "First deploy").
 
 ## Security controls: stop, do not work around
 
-If a security control blocks an action, stop and report to the user instead of working around
-it. Examples: Windows Smart App Control / code integrity (`os error 4551`), a blocked or unsigned
-executable, antivirus interception, a permission/ACL denial, a firewall or network-policy
-block, an auth rejection, npm refusing install scripts, or a tool permission rule. Report what
-was blocked, the exact error, and which control caused it, then wait for the user's go-ahead.
-Do not disable the control, elevate, switch toolchains or rephrase the command to get past it.
+If a security control blocks an action, stop immediately. Examples: Windows Smart App Control /
+code integrity (`os error 4551`), a blocked or unsigned executable, antivirus interception, a
+permission/ACL denial, a firewall or network-policy block, an auth rejection, npm refusing
+install scripts, or a tool permission rule.
+
+- A subagent that hits a block reports what was blocked, the exact error and the control that
+  caused it to the orchestrator. The orchestrator escalates to the user and waits for the
+  user's explicit go-ahead.
+- An agent working directly with the user reports the same details to the user and waits for
+  their explicit go-ahead.
+
+In either case, make no workaround attempts: do not disable the control, elevate, switch
+toolchains or rephrase the command to get past it.

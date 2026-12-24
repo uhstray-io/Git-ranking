@@ -1,0 +1,127 @@
+# Architecture
+
+Status: scaffold. This document describes the intended shape. Anything under
+[Open decisions](#open-decisions) is deliberately not implemented yet.
+
+## Request flow
+
+```
+Browser ── https://gitranking.com/<owner>/<repo>
+   │
+   ▼
+Cloudflare edge
+   │
+   ├─ path matches a file in public/ ──► Workers Static Assets serves it (Worker not invoked)
+   │
+   ▼
+Worker: src/index.ts  handleRequest()
+   1. Method check: only GET and HEAD (anything else gets 405)
+   2. matchRoute(url)                       src/router.ts  (pure)
+        "/"               → home
+        "/<owner>/<repo>" → repo  (validated by parseRepoPath, src/github.ts)
+        anything else     → not-found (404)
+   3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
+        queries every RankingSource concurrently; one failing source becomes an
+        "error" outcome instead of failing the page
+   4. Render                                src/pages.ts (HTML) or JSON
+        JSON when the client sends Accept: application/json without text/html
+```
+
+### Path rules
+
+- `/<owner>/<repo>` with an optional single trailing slash. A trailing `.git` is stripped, so a
+  pasted clone URL works.
+- Owner: 1–39 ASCII letters, digits or single hyphens; no leading or trailing hyphen.
+- Repo: 1–100 ASCII letters, digits, `.`, `-`, `_`; not `.` or `..`.
+- Casing is preserved as typed (GitHub itself is case-insensitive).
+- Anything else gets 404, including deeper GitHub paths such as `/<owner>/<repo>/issues`
+  (see open decisions).
+
+### Static assets vs. repo paths
+
+Static files are matched before the Worker runs, so an asset path would shadow a repo page with
+the same path. Keep assets at the top level of `public/` with a file extension
+(`/styles.css`, `/robots.txt`). Owner names cannot contain `.`, so those paths never collide
+with `/<owner>/<repo>`. Never add asset sub-directories such as `/assets/...`.
+
+## Module boundaries
+
+| Module                     | Responsibility                                        | May depend on              |
+| -------------------------- | ----------------------------------------------------- | -------------------------- |
+| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing          | nothing                    |
+| `src/router.ts`            | URL → `Route` (pure, no I/O)                          | `github`                   |
+| `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)           |
+| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`           |
+| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `rankings/types` |
+| `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above           |
+
+Rules: parsing and routing stay pure; network and storage access goes through dependencies
+passed in (`RankingLookupContext`), so tests never hit the network.
+
+## Where ranking sources plug in
+
+```ts
+// src/rankings/types.ts
+interface RankingSource {
+  readonly id: string; // stable slug
+  readonly name: string; // display name
+  readonly homepage: string; // URL of the list
+  lookup(repo: RepoRef, ctx: RankingLookupContext): Promise<RankingEntry | null>;
+}
+```
+
+To add a source (only once the user has chosen it):
+
+1. Create `src/rankings/sources/<id>.ts` exporting an object that implements `RankingSource`.
+   Use `ctx.fetch`, not the global `fetch`. Return `null` when the repo is not listed; throw on
+   real failures.
+2. Add it to `rankingSources` in `src/rankings/registry.ts`.
+3. Add `test/sources/<id>.test.ts` that stubs `ctx.fetch` with recorded responses.
+4. Any binding it needs (KV, D1, secrets) goes in `wrangler.jsonc`; then run `npm run types`.
+
+Research on candidate sources happens separately (a survey is planned at
+`docs/research/ranking-sources.md` on its own branch).
+
+## Configuration
+
+`wrangler.jsonc` holds all deploy configuration:
+
+- `compatibility_date` is pinned to the date of the workerd runtime bundled with the pinned
+  wrangler. Bump it deliberately with wrangler upgrades.
+- `vars.PUBLIC_ORIGIN` = `https://gitranking.com`. Code reads this; the domain is not
+  hardcoded anywhere else.
+- `routes` (commented out): the `gitranking.com` Custom Domain, to be enabled at first deploy
+  (see README "First deploy").
+- Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. None exist
+  yet.
+
+## Decided
+
+- **Domain:** `gitranking.com` (confirmed by the owner; an active zone in their Cloudflare
+  account). Lives in `wrangler.jsonc` and docs only.
+- **Platform:** Cloudflare Workers with Workers Static Assets, configured via `wrangler.jsonc`.
+- **Language and tooling:** TypeScript, Vitest in workerd (`@cloudflare/vitest-plugin`),
+  ESLint + Prettier, npm.
+
+## Open decisions
+
+1. **Ranking sources.** Which external lists or sites to include, and how to get each one's data
+   (official API, published dataset, scraping and its terms of use).
+2. **Fetching model.** Look up live per request, or precompute on a schedule (Cron Triggers,
+   Queues, Workflows) and serve stored results.
+3. **Caching and storage.** Cache API, Workers KV, D1, R2 or a mix; TTLs per source; how stale
+   data is shown.
+4. **Rate limits and abuse.** Limits toward upstream sources (and GitHub, if used) and for our
+   own visitors; whether an API token is needed.
+5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,
+   Astro or React for pages). Also design, styling and the JSON API's shape and versioning.
+6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
+   `/<owner>/<repo>` instead of 404.
+7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow
+   renamed repos, which needs a GitHub lookup.
+8. **Legacy owner names.** The validator applies GitHub's current signup rules. If older
+   accounts exist that break them (for example with consecutive hyphens; not verified), their
+   pages would 404. Loosen the rule if that turns out to matter.
+9. **`www` and `workers.dev`.** Whether to serve or redirect `www.gitranking.com`, and whether
+   to disable the `*.workers.dev` URL after the custom domain is live.
+10. **Observability.** Workers Logs / analytics settings.

@@ -1,0 +1,7 @@
+# Local overrides for `npm run dev`. Copy to .dev.vars (git-ignored) to use:
+#   Copy-Item .dev.vars.example .dev.vars
+# Values here override `vars` in wrangler.jsonc, locally only. Never commit .dev.vars.
+
+# Turn on the dev-only design previews at http://localhost:8787/__preview (sample data).
+# Production keeps PREVIEW_ROUTES="false" (wrangler.jsonc), so those paths 404 there.
+PREVIEW_ROUTES=true

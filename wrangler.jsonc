@@ -35,6 +35,10 @@
     // Public origin of the site (domain confirmed: gitranking.com).
     // Code must read this instead of hardcoding the domain.
     "PUBLIC_ORIGIN": "https://gitranking.com",
+    // Dev-only design previews at /__preview (sample data, src/preview/). Must stay "false"
+    // here: this file is what production deploys. Enable locally with PREVIEW_ROUTES=true in
+    // .dev.vars (see .dev.vars.example); any value other than "true" leaves them off (404).
+    "PREVIEW_ROUTES": "false",
   },
 
   // Production Custom Domains on the gitranking.com zone (an active zone in

@@ -1,0 +1,45 @@
+/**
+ * Wrangler configuration for the Git Ranking Worker.
+ * Reference: https://developers.cloudflare.com/workers/wrangler/configuration/
+ *
+ * After changing bindings or vars, run `npm run types` to regenerate
+ * worker-configuration.d.ts, and commit the result.
+ */
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "git-ranking",
+  "main": "src/index.ts",
+  // Matches the workerd runtime bundled with the pinned wrangler version.
+  // Bump deliberately (and re-run the tests) when upgrading wrangler.
+  "compatibility_date": "2026-12-17",
+
+  // Static files in ./public are served directly when a request path matches
+  // a file; every other request falls through to the Worker.
+  // Keep assets at the top level with a file extension (e.g. /styles.css):
+  // GitHub owner names cannot contain ".", so such paths can never shadow
+  // a /<owner>/<repo> page. Do NOT add asset sub-directories like /assets/...
+  // because "/assets/x" would shadow the GitHub user "assets".
+  "assets": {
+    "directory": "./public",
+  },
+
+  // Non-secret configuration. Secrets go in .dev.vars locally and
+  // `wrangler secret put` in production; never in this file.
+  "vars": {
+    // Public origin of the site (domain confirmed: gitranking.com).
+    // Code must read this instead of hardcoding the domain.
+    "PUBLIC_ORIGIN": "https://gitranking.com",
+  },
+
+  // ---------------------------------------------------------------------
+  // Production custom domain: TO BE ENABLED AT FIRST DEPLOY.
+  // gitranking.com is an active zone in the owner's Cloudflare account.
+  // Uncomment before the first `wrangler deploy` (see README "First deploy").
+  // Custom Domains need an exact hostname (no wildcards, no paths) and fail
+  // if the hostname already has a CNAME DNS record.
+  // Docs: https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
+  // ---------------------------------------------------------------------
+  // "routes": [
+  //   { "pattern": "gitranking.com", "custom_domain": true },
+  // ],
+}

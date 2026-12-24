@@ -12,18 +12,25 @@ import { escapeHtml } from "./html";
 import type { RankingOutcome } from "./rankings/types";
 import { LOOKUP_PARAM, LOOKUP_PATH } from "./router";
 
-const SITE_NAME = "Git Ranking";
+export const SITE_NAME = "Git Ranking";
 const TAGLINE = "See where any GitHub repository ranks across the web.";
 
 /** Original mark: three rising bars. Decorative; the wordmark carries the name. */
 const LOGO_SVG = `<svg class="brand-mark" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false"><rect x="1" y="1" width="22" height="22" rx="6" class="brand-mark-bg"/><rect x="6" y="13" width="3" height="5" rx="1" class="brand-mark-bar"/><rect x="10.5" y="9.5" width="3" height="8.5" rx="1" class="brand-mark-bar"/><rect x="15" y="6" width="3" height="12" rx="1" class="brand-mark-bar"/></svg>`;
 
-interface LayoutOptions {
+export interface LayoutOptions {
   readonly title: string;
   readonly description?: string;
+  /** Ask search engines not to index the page (dev-only previews). */
+  readonly noindex?: boolean;
 }
 
-function layout({ title, description = TAGLINE }: LayoutOptions, body: string): string {
+/** Shared page shell: head, header, `<main>` around `body` (trusted HTML), footer. */
+export function layout(
+  { title, description = TAGLINE, noindex = false }: LayoutOptions,
+  body: string,
+): string {
+  const robots = noindex ? `\n<meta name="robots" content="noindex">` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -31,7 +38,7 @@ function layout({ title, description = TAGLINE }: LayoutOptions, body: string): 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light dark">${robots}
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7fb">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0f14">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">

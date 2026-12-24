@@ -31,3 +31,14 @@ export function matchRoute(url: URL): Route {
 
   return { kind: "not-found" };
 }
+
+/**
+ * Where to send a request that arrived on `www.` + the public origin's host: the same path and
+ * query on `publicOrigin`. `null` for every other host (the apex, localhost, previews), so local
+ * dev and tests are unaffected. Pure; the domain comes from `PUBLIC_ORIGIN`, never hardcoded.
+ */
+export function wwwRedirectTarget(url: URL, publicOrigin: string): URL | null {
+  const origin = new URL(publicOrigin);
+  if (url.hostname !== `www.${origin.hostname}`) return null;
+  return new URL(`${url.pathname}${url.search}`, origin);
+}

@@ -208,6 +208,101 @@ describe("worker", () => {
     expect(await res.text()).toBe("");
   });
 
+  describe("static assets", () => {
+    it("serves files from public/ when no route matches", async () => {
+      const res = await get("/styles.css");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toMatch(/^text\/css/);
+      expect(await res.text()).toContain("--");
+    });
+
+    it.each(["/favicon.svg", "/robots.txt"])("serves %s", async (path) => {
+      expect((await get(path)).status).toBe(200);
+    });
+
+    it("still renders the HTML 404 for a missing file", async () => {
+      const res = await get("/missing.css");
+      expect(res.status).toBe(404);
+      expect(await res.text()).toContain("<h1>Not found</h1>");
+    });
+  });
+
+  describe("www redirect", () => {
+    const origin = new URL(env.PUBLIC_ORIGIN);
+    const www = `${origin.protocol}//www.${origin.host}`;
+
+    it.each([
+      "/",
+      "/octocat/hello-world?tab=readme&x=1",
+      "/styles.css",
+      "/lookup?q=a%2Fb",
+      "/nope",
+    ])("301s www%s to PUBLIC_ORIGIN with the same path and query", async (path) => {
+      const res = await exports.default.fetch(new Request(`${www}${path}`, { redirect: "manual" }));
+      expect(res.status).toBe(301);
+      expect(res.headers.get("location")).toBe(new URL(path, env.PUBLIC_ORIGIN).href);
+      expect(res.headers.get("strict-transport-security")).toBe("max-age=86400");
+    });
+
+    it("redirects HEAD and non-GET methods too", async () => {
+      for (const method of ["HEAD", "POST"]) {
+        const res = await exports.default.fetch(
+          new Request(`${www}/a/b`, { method, redirect: "manual" }),
+        );
+        expect(res.status).toBe(301);
+        expect(res.headers.get("location")).toBe(new URL("/a/b", env.PUBLIC_ORIGIN).href);
+      }
+    });
+
+    it("does not redirect the apex or other hosts", async () => {
+      for (const base of [env.PUBLIC_ORIGIN, ORIGIN, "http://localhost:8787"]) {
+        const res = await exports.default.fetch(new Request(`${base}/`, { redirect: "manual" }));
+        expect(res.status).toBe(200);
+      }
+    });
+  });
+
+  describe("security headers", () => {
+    const expectSecurityHeaders = (res: Response) => {
+      const csp = res.headers.get("content-security-policy") ?? "";
+      expect(csp).toContain("default-src 'none'");
+      expect(csp).toContain("style-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).not.toContain("unsafe-inline");
+      expect(csp).not.toContain("script-src");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(res.headers.get("permissions-policy")).toContain("camera=()");
+      expect(res.headers.get("strict-transport-security")).toBe("max-age=86400");
+    };
+
+    it.each([
+      ["home", "/", {}],
+      ["repo page", "/octocat/hello-world", {}],
+      ["repo JSON", "/octocat/hello-world", { headers: { accept: "application/json" } }],
+      ["lookup redirect", "/lookup?q=octocat/hello-world", { redirect: "manual" }],
+      ["lookup error", "/lookup?q=nope", {}],
+      ["404", "/nope", {}],
+      ["405", "/", { method: "POST" }],
+      ["HEAD", "/", { method: "HEAD" }],
+      ["stylesheet", "/styles.css", {}],
+      ["favicon", "/favicon.svg", {}],
+    ] satisfies [string, string, RequestInit][])(
+      "are set on the %s response",
+      async (_, path, init) => {
+        expectSecurityHeaders(await get(path, init));
+      },
+    );
+
+    it("pages need no inline styles or scripts under the CSP", async () => {
+      for (const path of ["/", "/octocat/hello-world", "/lookup?q=nope", "/nope"]) {
+        const body = await (await get(path)).text();
+        expect(body).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/i);
+      }
+    });
+  });
+
   it("renders outcomes from injected ranking sources", async () => {
     const sources: RankingSource[] = [
       {

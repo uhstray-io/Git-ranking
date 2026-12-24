@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchRoute } from "../src/router";
+import { matchRoute, wwwRedirectTarget } from "../src/router";
 
 const route = (path: string) => matchRoute(new URL(path, "https://example.test"));
 
@@ -49,4 +49,37 @@ describe("matchRoute", () => {
       expect(route(path)).toEqual({ kind: "not-found" });
     },
   );
+});
+
+describe("wwwRedirectTarget", () => {
+  const ORIGIN = "https://example.test";
+  const target = (url: string) => wwwRedirectTarget(new URL(url), ORIGIN)?.href ?? null;
+
+  it("sends www.<origin host> to the origin, keeping path and query", () => {
+    expect(target("https://www.example.test/")).toBe("https://example.test/");
+    expect(target("https://www.example.test/octocat/hello-world?tab=x&y=1")).toBe(
+      "https://example.test/octocat/hello-world?tab=x&y=1",
+    );
+    expect(target("https://www.example.test/styles.css")).toBe("https://example.test/styles.css");
+  });
+
+  it("upgrades http and drops the port and fragment", () => {
+    expect(target("http://www.example.test:8787/a/b#frag")).toBe("https://example.test/a/b");
+  });
+
+  it("matches the host case-insensitively", () => {
+    expect(target("https://WWW.Example.TEST/x")).toBe("https://example.test/x");
+  });
+
+  it.each([
+    "https://example.test/",
+    "http://localhost:8787/",
+    "http://127.0.0.1:8787/styles.css",
+    "https://www.other.test/",
+    "https://www.www.example.test/",
+    "https://api.example.test/",
+    "https://wwwexample.test/",
+  ])("leaves %s alone", (url) => {
+    expect(target(url)).toBeNull();
+  });
 });

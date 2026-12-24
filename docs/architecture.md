@@ -1,20 +1,21 @@
 # Architecture
 
-Status: scaffold. This document describes the intended shape. Anything under
+Status: scaffold, deployed from `main` to https://gitranking.com (see [Deployment](#deployment)).
+This document describes the intended shape. Anything under
 [Open decisions](#open-decisions) is deliberately not implemented yet.
 
 ## Request flow
 
 ```
-Browser ── https://gitranking.com/<owner>/<repo>
+Browser ── https://gitranking.com/<owner>/<repo>   (or www.gitranking.com/...)
    │
    ▼
-Cloudflare edge
-   │
-   ├─ path matches a file in public/ ──► Workers Static Assets serves it (Worker not invoked)
-   │
+Cloudflare edge: Custom Domains gitranking.com and www.gitranking.com
+   │  (assets.run_worker_first = true: every request, assets included, reaches the Worker)
    ▼
 Worker: src/index.ts  handleRequest()
+   0. Host is www.<PUBLIC_ORIGIN host>? → 301 to PUBLIC_ORIGIN, same path and query
+        (wwwRedirectTarget, src/router.ts; any method, any path including /styles.css)
    1. Method check: only GET and HEAD (anything else gets 405)
    2. matchRoute(url)                       src/router.ts  (pure)
         "/"               → home (lookup form, URL-swap explainer, examples)
@@ -22,12 +23,15 @@ Worker: src/index.ts  handleRequest()
                               valid   → 302 to /<owner>/<repo> (same origin as the request)
                               invalid → homepage re-rendered with an inline error (400)
         "/<owner>/<repo>" → repo  (validated by parseRepoPath, src/github.ts)
-        anything else     → not-found (404)
+        anything else     → a file in public/ via env.ASSETS.fetch (e.g. /styles.css),
+                            or not-found (404) if there is none
    3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
         queries every RankingSource concurrently; one failing source becomes an
         "error" outcome instead of failing the page
    4. Render                                src/pages.ts (HTML) or JSON
         JSON when the client sends Accept: application/json without text/html
+   5. withSecurityHeaders(response)          src/security.ts
+        on every response: pages, JSON, redirects, errors and static files
 ```
 
 ### Path rules
@@ -50,10 +54,37 @@ segment, so it never shadows a repo page.
 
 ### Static assets vs. repo paths
 
-Static files are matched before the Worker runs, so an asset path would shadow a repo page with
-the same path. Keep assets at the top level of `public/` with a file extension
-(`/styles.css`, `/robots.txt`). Owner names cannot contain `.`, so those paths never collide
-with `/<owner>/<repo>`. Never add asset sub-directories such as `/assets/...`.
+The Worker runs before static files (`assets.run_worker_first: true`), so the www redirect and
+the security headers cover asset paths too: matching files alone looks only at the path, never
+the hostname
+([docs](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)).
+Routes win; a file is served through the `ASSETS` binding only when no route matched. Keep
+assets at the top level of `public/` with a file extension (`/styles.css`, `/robots.txt`).
+Owner names cannot contain `.`, so those paths never collide with `/<owner>/<repo>`. Never add
+asset sub-directories such as `/assets/...`: the repo route would take those paths.
+
+Trade-off: static files are free and unlimited when served without the Worker; with
+`run_worker_first` each one is a Worker request and counts toward Workers request limits
+([docs](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)). There
+are three small files, cached by browsers, so this is accepted.
+
+### Security headers
+
+`src/security.ts` sets, on every response:
+
+- `Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none';
+form-action 'self'; frame-ancestors 'none'`. Pages have no scripts, inline `<style>` or
+  `style` attributes (a test checks this), so no `'unsafe-inline'` is needed.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `X-Frame-Options: DENY`, and a `Permissions-Policy` that turns off camera, microphone,
+  geolocation, payment, USB and motion sensors.
+- `Strict-Transport-Security: max-age=86400`: one day, no `includeSubDomains` (other hosts on
+  the zone are not this site's to force onto HTTPS) and no `preload`. Raise `max-age` once the
+  site has run cleanly on HTTPS for a while. Browsers ignore it over plain HTTP (local dev).
+
+Cloudflare zone features that inject scripts into pages (for example Rocket Loader or Web
+Analytics' automatic beacon) would be blocked by this policy; leave them off or extend the CSP
+deliberately.
 
 ## Module boundaries
 
@@ -101,16 +132,43 @@ Research on candidate sources happens separately (a survey is planned at
   wrangler. Bump it deliberately with wrangler upgrades.
 - `vars.PUBLIC_ORIGIN` = `https://gitranking.com`. Code reads this; the domain is not
   hardcoded anywhere else.
-- `routes` (commented out): the `gitranking.com` Custom Domain, to be enabled at first deploy
-  (see README "First deploy").
+- `assets`: `./public`, bound as `ASSETS`, with `run_worker_first: true` (see above).
+- `routes`: Custom Domains `gitranking.com` and `www.gitranking.com`. `wrangler deploy`
+  attaches them; Cloudflare creates their DNS records and certificates. With routes set and no
+  `workers_dev` key, wrangler leaves the `*.workers.dev` URL disabled.
 - Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. None exist
   yet.
+
+## Deployment
+
+`.github/workflows/ci.yml`: on pull requests, `npm run check` only. On a push to `main` (or a
+manual `workflow_dispatch` on `main`), after `npm run check` passes:
+
+1. **Deploy preflight** checks that the repository secrets `CLOUDFLARE_API_TOKEN` and
+   `CLOUDFLARE_ACCOUNT_ID` exist. If not, the deploy is skipped with a notice and a job summary,
+   and the run still succeeds.
+2. **Deploy to production** (GitHub environment `production`, concurrency group
+   `deploy-production`, never cancelled mid-deploy, `contents: read`) runs `npm ci` and
+   `npx wrangler deploy` with the wrangler locked in `package-lock.json`, the same version the
+   tests and `npm run build` use.
+3. A **Smoke test** retries `https://gitranking.com/`, `/react/react` (expects 200) and the www
+   redirect (expects 301) for about eight minutes. It only warns on failure, because the deploy
+   itself has succeeded and the first deploy's DNS records and certificates can take a while.
+
+The user sets up the token and secrets once (README "Deploying"). Agents never deploy.
 
 ## Decided
 
 - **Domain:** `gitranking.com` (confirmed by the owner; an active zone in their Cloudflare
   account). Lives in `wrangler.jsonc` and docs only.
 - **Platform:** Cloudflare Workers with Workers Static Assets, configured via `wrangler.jsonc`.
+- **Deployment:** automatic on every push to `main` through GitHub Actions, using the locked
+  wrangler and an API token limited to this Worker and zone (see [Deployment](#deployment)).
+- **`www`:** `www.gitranking.com` is a Custom Domain of the same Worker and answers every
+  request with a 301 to `https://gitranking.com`, same path and query.
+- **Go-live content:** the current "rankings coming soon" site, with the Preview badge.
+- **Security headers:** strict CSP and the headers listed under
+  [Security headers](#security-headers), on every response.
 - **Language and tooling:** TypeScript, Vitest in workerd (`@cloudflare/vitest-plugin`),
   ESLint + Prettier, npm.
 - **Scheduled crawls of list-only sources:** sources that publish only full lists (no per-repo
@@ -146,8 +204,9 @@ Research on candidate sources happens separately (a survey is planned at
 8. **Legacy owner names.** The validator applies GitHub's current signup rules. If older
    accounts exist that break them (for example with consecutive hyphens; not verified), their
    pages would 404. Loosen the rule if that turns out to matter.
-9. **`www` and `workers.dev`.** Whether to serve or redirect `www.gitranking.com`, and whether
-   to disable the `*.workers.dev` URL after the custom domain is live.
+9. **`workers.dev`.** (`www` is decided, above.) The `*.workers.dev` URL is currently left
+   disabled by wrangler's default when routes are set. Still open: whether to state
+   `"workers_dev": false` explicitly, or enable it (or preview URLs) for testing.
 10. **Observability.** Workers Logs / analytics settings.
 11. **Evals / regression suite.** What to add beyond `npm run check` once the site has real
     features (for example recorded-fixture tests per ranking source, end-to-end page checks),

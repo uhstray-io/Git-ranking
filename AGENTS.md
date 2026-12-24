@@ -20,14 +20,15 @@ on your own: propose it to the user.
 ```
 src/
   index.ts              Worker entry: method check, routing, response building
-  router.ts             matchRoute(url) -> home | repo | not-found (pure)
-  github.ts             GitHub owner/repo naming rules, parseRepoPath()
-  pages.ts              Placeholder HTML pages (no framework)
+  router.ts             matchRoute(url) -> home | lookup | repo | not-found (pure)
+  github.ts             GitHub owner/repo naming rules, parseRepoPath(), parseRepoInput()
+  pages.ts              Server-rendered HTML pages and shared layout (no framework)
   html.ts               escapeHtml()
   rankings/
     types.ts            RankingSource interface and result types
     registry.ts         rankingSources (empty) and lookupAll()
-public/                 Static files served by Workers Static Assets
+public/                 Static files served by Workers Static Assets (styles.css holds the
+                        design tokens and shared components)
 test/                   Vitest tests (run inside workerd); own tsconfig.json
 docs/architecture.md    Request flow, module boundaries, open decisions
 wrangler.jsonc          Worker config (name, compat date, assets, vars, routes)

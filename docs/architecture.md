@@ -17,7 +17,10 @@ Cloudflare edge
 Worker: src/index.ts  handleRequest()
    1. Method check: only GET and HEAD (anything else gets 405)
    2. matchRoute(url)                       src/router.ts  (pure)
-        "/"               → home
+        "/"               → home (lookup form, URL-swap explainer, examples)
+        "/lookup?q=..."   → lookup: parseRepoInput(q), src/github.ts
+                              valid   → 302 to /<owner>/<repo> (same origin as the request)
+                              invalid → homepage re-rendered with an inline error (400)
         "/<owner>/<repo>" → repo  (validated by parseRepoPath, src/github.ts)
         anything else     → not-found (404)
    3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
@@ -37,6 +40,14 @@ Worker: src/index.ts  handleRequest()
 - Anything else gets 404, including deeper GitHub paths such as `/<owner>/<repo>/issues`
   (see open decisions).
 
+### Lookup form
+
+The homepage form is a plain `GET` to `/lookup`, so it works without JavaScript. `parseRepoInput`
+accepts `https://github.com/<owner>/<repo>` (also `http://` and `www.`), `github.com/<owner>/<repo>`
+and `<owner>/<repo>`, each with an optional `.git` suffix, deeper path, query string or fragment,
+and applies the same name rules as above. Other hosts are rejected. `/lookup` is a single path
+segment, so it never shadows a repo page.
+
 ### Static assets vs. repo paths
 
 Static files are matched before the Worker runs, so an asset path would shadow a repo page with
@@ -46,14 +57,14 @@ with `/<owner>/<repo>`. Never add asset sub-directories such as `/assets/...`.
 
 ## Module boundaries
 
-| Module                     | Responsibility                                        | May depend on              |
-| -------------------------- | ----------------------------------------------------- | -------------------------- |
-| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing          | nothing                    |
-| `src/router.ts`            | URL → `Route` (pure, no I/O)                          | `github`                   |
-| `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)           |
-| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`           |
-| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `rankings/types` |
-| `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above           |
+| Module                     | Responsibility                                        | May depend on             |
+| -------------------------- | ----------------------------------------------------- | ------------------------- |
+| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing          | nothing                   |
+| `src/router.ts`            | URL → `Route` (pure, no I/O)                          | `github`                  |
+| `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)          |
+| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`          |
+| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `router`, types |
+| `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above          |
 
 Rules: parsing and routing stay pure; network and storage access goes through dependencies
 passed in (`RankingLookupContext`), so tests never hit the network.
@@ -114,7 +125,11 @@ Research on candidate sources happens separately (a survey is planned at
 4. **Rate limits and abuse.** Limits toward upstream sources (and GitHub, if used) and for our
    own visitors; whether an API token is needed.
 5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,
-   Astro or React for pages). Also design, styling and the JSON API's shape and versioning.
+   Astro or React for pages). Also the JSON API's shape and versioning. The homepage and shared
+   layout are server-rendered strings in `src/pages.ts`; design tokens (colors, type, spacing as
+   CSS custom properties, light and dark) and reusable components (`.card`, `.badge`, `.tag`,
+   `.button`, `.field-*`) live in `public/styles.css`. How ranking results are displayed is still
+   open.
 6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
    `/<owner>/<repo>` instead of 404.
 7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow

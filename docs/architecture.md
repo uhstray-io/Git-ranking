@@ -125,3 +125,6 @@ Research on candidate sources happens separately (a survey is planned at
 9. **`www` and `workers.dev`.** Whether to serve or redirect `www.gitranking.com`, and whether
    to disable the `*.workers.dev` URL after the custom domain is live.
 10. **Observability.** Workers Logs / analytics settings.
+11. **Evals / regression suite.** What to add beyond `npm run check` once the site has real
+    features (for example recorded-fixture tests per ranking source, end-to-end page checks),
+    and when it becomes a merge gate.

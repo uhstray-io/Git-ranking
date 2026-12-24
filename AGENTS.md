@@ -83,15 +83,25 @@ the user (see README "First deploy").
 
 ## Git policy
 
-- Work on a feature branch (`feat/...`, `fix/...`, `chore/...`, `docs/...`). Never commit
-  directly to `main`.
-- You MAY commit on your own feature branch without asking. Use small, logical commits with
+- Work happens on feature branches (`feat/...`, `fix/...`, `chore/...`, `docs/...`), one per
+  task, usually in a dedicated git worktree. Never commit directly to `main`.
+- Agents MAY commit on their own feature branch without asking. Use small, logical commits with
   clear messages (Conventional Commits style: `feat:`, `fix:`, `chore:`, `docs:`, `test:`).
-- You MUST ask the user before: pushing, merging into `main`, opening a pull request, tagging,
-  or creating a release.
-- Never force-push, reset or otherwise rewrite `main`.
+- Subagents report back to the orchestrating agent (the main chat), not to the user. Never
+  merge your own branch.
+- The orchestrator verifies a branch (re-runs `npm run check`) and, once it approves the work,
+  merges it directly into `main` without asking the user (fast-forward or a normal merge
+  commit; no squashing that rewrites published history), then removes the worktree.
+- Still ask the user before: pushing, opening a pull request, tagging, releasing, or deploying.
+- Never force-push, reset, or rewrite `main`.
 - Never commit secrets, `.env*`, `.dev.vars*` (except `*.example` files), API keys or
   credential files. Local secrets belong in `.dev.vars` (git-ignored).
+
+## Quality gates
+
+- `npm run check` must pass before any merge into `main`.
+- An evals/regression suite will be added once the site has real features (an open decision in
+  [docs/architecture.md](docs/architecture.md#open-decisions)).
 
 ## Security controls: stop, do not work around
 

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "wrangler dev",
+    "dev:preview": "wrangler dev --var PREVIEW_ROUTES:true",
     "build": "wrangler deploy --dry-run --outdir dist",
     "types": "wrangler types",
     "types:check": "wrangler types --check",

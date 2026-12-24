@@ -11,13 +11,15 @@
     "dev": "wrangler dev",
     "build": "wrangler deploy --dry-run --outdir dist",
     "types": "wrangler types",
+    "types:check": "wrangler types --check",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
     "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
+    "check": "npm run types:check && npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",

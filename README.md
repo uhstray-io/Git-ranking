@@ -32,6 +32,28 @@ Open `http://localhost:8787/octocat/hello-world` in a browser, or ask for JSON:
 Invoke-RestMethod http://localhost:8787/octocat/hello-world -Headers @{ Accept = 'application/json' }
 ```
 
+### Design previews (sample data)
+
+The repository results page is still a design draft. To see it with made-up sample data, start
+the dev server with the dev-only preview routes turned on:
+
+```powershell
+npm run dev:preview      # same as npm run dev, with PREVIEW_ROUTES=true
+Start-Process http://localhost:8787/__preview
+```
+
+`/__preview` lists the variants: `/__preview/results/popular`, `/small`, `/none` and `/states`.
+Or set the flag in a local `.dev.vars` file (git-ignored) and use `npm run dev`:
+
+```powershell
+Copy-Item .dev.vars.example .dev.vars   # contains PREVIEW_ROUTES=true
+npm run dev
+Remove-Item .dev.vars                   # before npm run check: types:check fails while it exists
+```
+
+Production keeps `PREVIEW_ROUTES` at `"false"` (`wrangler.jsonc`), so these paths return 404 on
+https://gitranking.com.
+
 Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format`,
 `npm run types` (regenerate `worker-configuration.d.ts` after editing `wrangler.jsonc`) and
 `npm run build` (bundle into `dist/` without deploying).

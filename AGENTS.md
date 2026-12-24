@@ -22,8 +22,8 @@ on your own: propose it to the user.
 src/
   index.ts              Worker entry: www redirect, method check, routing, assets fallback,
                         response building
-  router.ts             matchRoute(url) -> home | lookup | repo | not-found, and
-                        wwwRedirectTarget() (both pure)
+  router.ts             matchRoute(url, { previewRoutes }) -> home | lookup | repo |
+                        preview-* | not-found, and wwwRedirectTarget() (both pure)
   security.ts           Security headers (CSP, HSTS, ...) set on every response
   github.ts             GitHub owner/repo naming rules, parseRepoPath(), parseRepoInput()
   pages.ts              Server-rendered HTML pages and shared layout (no framework)
@@ -31,6 +31,12 @@ src/
   rankings/
     types.ts            RankingSource interface and result types
     registry.ts         rankingSources (empty) and lookupAll()
+  results/              Results-page design draft (used only by the previews so far)
+    model.ts            ResultsPageModel view model (cards, metrics, freshness, licenses)
+    render.ts           renderResultsPage(model)
+  preview/              Dev-only design previews (PREVIEW_ROUTES="true" only)
+    fixtures.ts         SAMPLE results-page models; previews and tests only
+    pages.ts            /__preview index and /__preview/results/<variant>
 public/                 Static files, served through the ASSETS binding when no route matches
                         (styles.css holds the design tokens and shared components)
 test/                   Vitest tests (run inside workerd); own tsconfig.json
@@ -48,6 +54,7 @@ Requires Node.js >= 22.19 (CI uses Node 24, see `.nvmrc`) and npm.
 | ------------------------------------------- | ------------------------------------------ |
 | Install                                     | `npm ci` (or `npm install` to change deps) |
 | Local dev server (http://localhost:8787)    | `npm run dev`                              |
+| Dev server with design previews on          | `npm run dev:preview` (see `/__preview`)   |
 | All checks (run before every commit)        | `npm run check`                            |
 | Tests                                       | `npm test` (watch: `npm run test:watch`)   |
 | Typecheck (src + test)                      | `npm run typecheck`                        |
@@ -86,6 +93,15 @@ account, and must not read, set or print the deploy secrets.
   route matched. GitHub owner names cannot contain `.`, so those paths never collide with
   `/<owner>/<repo>`. Do not add asset sub-directories: `/assets/x` matches the repo route, so
   the file would never be served.
+- Design previews: `/__preview` and `/__preview/results/<variant>` render the results page
+  from made-up fixtures in `src/preview/fixtures.ts`. They are matched only when the
+  `PREVIEW_ROUTES` var is exactly `"true"`; `wrangler.jsonc` sets `"false"` (production), so
+  there they get the normal 404. Never set it to `"true"` in `wrangler.jsonc`, never import the
+  fixtures outside `src/preview/` and tests, and keep the "Sample data" banner on every preview.
+  Turn them on locally with `npm run dev:preview`, or `PREVIEW_ROUTES=true` in `.dev.vars`
+  (copy `.dev.vars.example`; while `.dev.vars` exists, `npm run types:check` fails because
+  wrangler types it as `string`, so remove it before `npm run check`). Owner names cannot
+  start with `_`, so `/__preview...` never collides with `/<owner>/<repo>`.
 - Ranking sources: one file per source in `src/rankings/sources/<id>.ts` implementing
   `RankingSource`, registered in `src/rankings/registry.ts`, with tests that stub network I/O via
   the injected `fetch`. Only add a source once the user has chosen it.

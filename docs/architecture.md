@@ -23,6 +23,10 @@ Worker: src/index.ts  handleRequest()
                               valid   → 302 to /<owner>/<repo> (same origin as the request)
                               invalid → homepage re-rendered with an inline error (400)
         "/<owner>/<repo>" → repo  (validated by parseRepoPath, src/github.ts)
+        "/__preview", "/__preview/results/<variant>"
+                          → dev-only design previews with sample data, matched only when
+                            env.PREVIEW_ROUTES === "true" ("false" in wrangler.jsonc, so 404
+                            in production); src/preview/
         anything else     → a file in public/ via env.ASSETS.fetch (e.g. /styles.css),
                             or not-found (404) if there is none
    3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
@@ -95,6 +99,8 @@ deliberately.
 | `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)          |
 | `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`          |
 | `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `router`, types |
+| `src/results/`             | Results-page view model and renderer (design draft)   | `github`, `pages`, types  |
+| `src/preview/`             | Dev-only previews and SAMPLE fixtures                 | `results`, `pages`        |
 | `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above          |
 
 Rules: parsing and routing stay pure; network and storage access goes through dependencies
@@ -132,6 +138,9 @@ Research on candidate sources happens separately (a survey is planned at
   wrangler. Bump it deliberately with wrangler upgrades.
 - `vars.PUBLIC_ORIGIN` = `https://gitranking.com`. Code reads this; the domain is not
   hardcoded anywhere else.
+- `vars.PREVIEW_ROUTES` = `"false"`: the dev-only `/__preview` routes stay off (404) in
+  production. Only the exact value `"true"` turns them on, locally via `npm run dev:preview` or
+  `.dev.vars` (see `.dev.vars.example`).
 - `assets`: `./public`, bound as `ASSETS`, with `run_worker_first: true` (see above).
 - `routes`: Custom Domains `gitranking.com` and `www.gitranking.com`. `wrangler deploy`
   attaches them; Cloudflare creates their DNS records and certificates. With routes set and no
@@ -196,7 +205,9 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
    layout are server-rendered strings in `src/pages.ts`; design tokens (colors, type, spacing as
    CSS custom properties, light and dark) and reusable components (`.card`, `.badge`, `.tag`,
    `.button`, `.field-*`) live in `public/styles.css`. How ranking results are displayed is still
-   open.
+   open: a draft view model and renderer (`src/results/`) can be viewed with sample data at the
+   dev-only `/__preview` routes (README "Design previews"); the production repo page does not
+   use it yet.
 6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
    `/<owner>/<repo>` instead of 404.
 7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow

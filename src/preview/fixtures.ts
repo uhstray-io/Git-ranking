@@ -1,0 +1,444 @@
+/**
+ * SAMPLE DATA ONLY. Made-up results-page models for the dev-only design previews
+ * (/__preview, enabled by PREVIEW_ROUTES="true") and for tests. Nothing here is a real
+ * ranking: the repositories are fictional ("sample-org/...") and every number is invented.
+ * Never import this from production code paths.
+ *
+ * The sources are the kinds surveyed in docs/research/ranking-sources.md, with their real
+ * names, homepages and data licenses, so the design can be judged against what real cards
+ * will need to show. None of them is connected (see src/rankings/registry.ts).
+ */
+import type { ResultsPageModel, SourceInfo, SourceResult } from "../results/model";
+
+/** Fixed "now" for every sample page, so ages ("3 days ago") are stable. */
+const GENERATED_AT = "2026-12-24T12:00:00Z";
+
+const CC_BY_SA = { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" };
+
+/** Source metadata as real cards would show it (names, links and licenses per the survey). */
+export const SAMPLE_SOURCES = {
+  githubStars: {
+    id: "github-stars",
+    name: "GitHub star rank",
+    homepage: "https://docs.github.com/en/rest/search/search",
+    attribution: "Computed by Git Ranking from the GitHub Search API",
+    license: {
+      name: "GitHub Terms of Service",
+      url: "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    },
+    cadence: "every few hours",
+  },
+  evanLi: {
+    id: "evanli-github-ranking",
+    name: "EvanLi/Github-Ranking",
+    homepage: "https://github.com/EvanLi/Github-Ranking",
+    attribution: "Data from EvanLi/Github-Ranking",
+    license: { name: "MIT", url: "https://opensource.org/license/mit" },
+    cadence: "daily",
+  },
+  awesome: {
+    id: "awesome-ecosystems",
+    name: "awesome.ecosyste.ms",
+    homepage: "https://awesome.ecosyste.ms",
+    attribution: "Data from ecosyste.ms",
+    license: CC_BY_SA,
+    cadence: "daily",
+  },
+  packages: {
+    id: "packages-ecosystems",
+    name: "packages.ecosyste.ms",
+    homepage: "https://packages.ecosyste.ms",
+    attribution: "Data from ecosyste.ms",
+    license: CC_BY_SA,
+    cadence: "daily",
+  },
+  scorecard: {
+    id: "openssf-scorecard",
+    name: "OpenSSF Scorecard",
+    homepage: "https://scorecard.dev",
+    attribution: "Data from OpenSSF Scorecard",
+    license: { name: "CDLA Permissive 2.0", url: "https://cdla.dev/permissive-2-0/" },
+    cadence: "weekly",
+  },
+  bestOf: {
+    id: "best-of-lists",
+    name: "best-of-lists",
+    homepage: "https://github.com/best-of-lists/best-of",
+    attribution: "Data from best-of-lists",
+    license: CC_BY_SA,
+    cadence: "weekly",
+  },
+  openDigger: {
+    id: "opendigger-openrank",
+    name: "OpenDigger OpenRank",
+    homepage: "https://github.com/X-lab2017/open-digger",
+    license: { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
+    cadence: "monthly",
+  },
+  risingStars: {
+    id: "js-rising-stars",
+    name: "JavaScript Rising Stars",
+    homepage: "https://risingstars.js.org",
+    // The survey found no license on the data repo: the card says "License not stated".
+    cadence: "yearly",
+  },
+  ross: {
+    id: "ross-index",
+    name: "ROSS Index (Runa Capital)",
+    homepage: "https://runacap.com/ross-index/",
+    attribution: "Data from the ROSS Index by Runa Capital",
+    license: { name: "CC BY-ND 4.0", url: "https://creativecommons.org/licenses/by-nd/4.0/" },
+    cadence: "quarterly",
+  },
+} as const satisfies Record<string, SourceInfo>;
+
+const S = SAMPLE_SOURCES;
+
+const MEASURED = {
+  githubStars: "Stars on GitHub, ranked against every public repository",
+  evanLi: "Top 100 repositories by stars, overall and per language",
+  awesome: "Inclusion in curated “awesome” lists",
+  packages: "Rank of its npm package among all npm packages",
+  scorecard: "Automated security-practice checks, scored 0 to 10",
+  bestOf: "Curated category ranking by projectrank",
+  openDigger: "Influence in the open-source collaboration network",
+  risingStars: "Stars added during the year, among JavaScript projects",
+  ross: "Fastest-growing open-source startups by star growth",
+} as const;
+
+/** Every source checked, none listing the repo: the "not ranked" card for each. */
+function unranked(source: SourceInfo, measured: string, note?: string): SourceResult {
+  return {
+    source,
+    measured,
+    status: "unranked",
+    freshness: { asOf: "2026-12-24T06:00:00Z" },
+    ...(note === undefined ? {} : { note }),
+  };
+}
+
+const popular: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "stellar-ui",
+    description: "A fictional JavaScript UI library, used to preview a popular repository's page.",
+    language: "JavaScript",
+    stars: 248_310,
+    topics: ["ui", "components", "frontend", "javascript"],
+  },
+  highlights: [
+    { value: "#22", label: "most-starred repository on GitHub", sourceId: S.githubStars.id },
+    { value: "Top 0.01%", label: "of npm packages by downloads", sourceId: S.packages.id },
+    { value: "87", label: "awesome lists include it", sourceId: S.awesome.id },
+    { value: "7.3 / 10", label: "OpenSSF Scorecard security score", sourceId: S.scorecard.id },
+  ],
+  results: [
+    {
+      source: S.githubStars,
+      measured: MEASURED.githubStars,
+      status: "ranked",
+      metrics: [
+        { kind: "rank", rank: 22, scope: { kind: "global", label: "All of GitHub" } },
+        { kind: "rank", rank: 3, scope: { kind: "language", label: "JavaScript" } },
+        { kind: "rank", rank: 1, scope: { kind: "topic", label: "Topic: components" } },
+      ],
+      freshness: { asOf: "2026-12-24T09:00:00Z" },
+    },
+    {
+      source: S.evanLi,
+      measured: MEASURED.evanLi,
+      status: "ranked",
+      metrics: [
+        { kind: "rank", rank: 22, outOf: 100, scope: { kind: "global", label: "Most stars" } },
+        { kind: "rank", rank: 3, outOf: 100, scope: { kind: "language", label: "JavaScript" } },
+      ],
+      freshness: { asOf: "2026-12-24T00:00:00Z" },
+      entryUrl: "https://github.com/EvanLi/Github-Ranking/tree/master/Top100",
+    },
+    {
+      source: S.awesome,
+      measured: MEASURED.awesome,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "membership",
+          count: 87,
+          noun: "awesome lists",
+          items: [
+            { name: "awesome-react", detail: "66k stars" },
+            { name: "awesome-javascript", detail: "34k stars" },
+            { name: "awesome-ui-components", detail: "9.1k stars" },
+          ],
+          categories: ["UI Frameworks", "Component Libraries", "Front-end Development"],
+        },
+      ],
+      freshness: { asOf: "2026-12-23T18:00:00Z" },
+      note: "Being listed is not a position: lists are ordered by their own size.",
+    },
+    {
+      source: S.packages,
+      measured: MEASURED.packages,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "percentile",
+          topPercent: 0.01,
+          basis: "downloads",
+          scope: { kind: "registry", label: "npm" },
+        },
+        {
+          kind: "percentile",
+          topPercent: 0.02,
+          basis: "dependent packages",
+          scope: { kind: "registry", label: "npm" },
+        },
+        { kind: "count", value: 1_215_630_607, label: "downloads last month" },
+        { kind: "count", value: 48_200, label: "dependent packages" },
+      ],
+      freshness: { asOf: "2026-12-23T00:00:00Z" },
+    },
+    {
+      source: S.scorecard,
+      measured: MEASURED.scorecard,
+      status: "ranked",
+      metrics: [{ kind: "score", value: 7.3, max: 10, label: "Scorecard score" }],
+      freshness: { asOf: "2026-12-14T00:00:00Z" },
+    },
+    {
+      source: S.bestOf,
+      measured: MEASURED.bestOf,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "rank",
+          rank: 2,
+          scope: { kind: "category", label: "best-of-react · UI Components" },
+        },
+        { kind: "score", value: 41, label: "projectrank" },
+      ],
+      freshness: { asOf: "2026-12-17T00:00:00Z" },
+    },
+    {
+      source: S.openDigger,
+      measured: MEASURED.openDigger,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "score",
+          value: 3708.21,
+          label: "OpenRank",
+          scope: { kind: "period", label: "2025" },
+        },
+        {
+          kind: "score",
+          value: 412.6,
+          label: "OpenRank",
+          scope: { kind: "period", label: "Nov 2026" },
+        },
+      ],
+      freshness: { asOf: "2026-12-02T00:00:00Z" },
+      note: "A score, not a position: higher means more influence.",
+    },
+    {
+      source: S.risingStars,
+      measured: MEASURED.risingStars,
+      status: "ranked",
+      metrics: [
+        { kind: "rank", rank: 4, outOf: 165, scope: { kind: "period", label: "2025 overall" } },
+        { kind: "rank", rank: 1, scope: { kind: "category", label: "2025 · UI Components" } },
+        { kind: "count", value: 18_400, label: "stars added in 2025" },
+      ],
+      freshness: { asOf: "2026-01-06T00:00:00Z" },
+    },
+  ],
+};
+
+const small: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "tiny-toml",
+    description: "A fictional TOML parser for Rust, used to preview a small repository's page.",
+    language: "Rust",
+    stars: 412,
+    topics: ["toml", "parser"],
+  },
+  highlights: [
+    {
+      value: "#38",
+      label: "most-starred repository on the toml topic",
+      sourceId: S.githubStars.id,
+    },
+    { value: "2", label: "awesome lists include it", sourceId: S.awesome.id },
+  ],
+  results: [
+    {
+      source: S.githubStars,
+      measured: MEASURED.githubStars,
+      status: "ranked",
+      metrics: [
+        { kind: "rank", rank: 38, scope: { kind: "topic", label: "Topic: toml" } },
+        { kind: "rank", rank: 14_210, scope: { kind: "language", label: "Rust" } },
+      ],
+      freshness: { asOf: "2026-12-24T09:00:00Z" },
+    },
+    {
+      source: S.awesome,
+      measured: MEASURED.awesome,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "membership",
+          count: 2,
+          noun: "awesome lists",
+          items: [
+            { name: "awesome-rust", detail: "52k stars" },
+            { name: "awesome-toml", detail: "310 stars" },
+          ],
+          categories: ["Parsing", "Configuration"],
+        },
+      ],
+      freshness: { asOf: "2026-12-23T18:00:00Z" },
+    },
+    unranked(
+      S.evanLi,
+      MEASURED.evanLi,
+      "Only the top 100 repositories overall and per language are listed.",
+    ),
+    unranked(S.scorecard, MEASURED.scorecard, "Scorecard has not scanned this repository."),
+    unranked(S.openDigger, MEASURED.openDigger),
+  ],
+};
+
+const none: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "new-project",
+    description: "A fictional brand-new repository, used to preview a page with no rankings.",
+    stars: 3,
+  },
+  highlights: [],
+  results: [
+    unranked(
+      S.evanLi,
+      MEASURED.evanLi,
+      "Only the top 100 repositories overall and per language are listed.",
+    ),
+    unranked(S.awesome, MEASURED.awesome),
+    unranked(S.packages, MEASURED.packages, "No published package links to this repository."),
+    unranked(S.scorecard, MEASURED.scorecard, "Scorecard has not scanned this repository."),
+    unranked(S.bestOf, MEASURED.bestOf),
+    unranked(S.openDigger, MEASURED.openDigger),
+  ],
+};
+
+const states: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "mixed-states",
+    description:
+      "A fictional Python tool, used to preview every per-source state on one page: ranked, stale, unavailable, checking and not ranked.",
+    language: "Python",
+    stars: 8_420,
+    topics: ["cli", "developer-tools"],
+  },
+  highlights: [
+    {
+      value: "#1,105",
+      label: "most-starred Python repository",
+      sourceId: S.githubStars.id,
+    },
+    { value: "#14", label: "in best-of-lists Developer Tools", sourceId: S.bestOf.id },
+  ],
+  results: [
+    {
+      source: S.githubStars,
+      measured: MEASURED.githubStars,
+      status: "ranked",
+      metrics: [
+        { kind: "rank", rank: 9_812, scope: { kind: "global", label: "All of GitHub" } },
+        { kind: "rank", rank: 1_105, scope: { kind: "language", label: "Python" } },
+      ],
+      freshness: { asOf: "2026-12-24T09:00:00Z" },
+    },
+    {
+      source: S.bestOf,
+      measured: MEASURED.bestOf,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "rank",
+          rank: 14,
+          scope: { kind: "category", label: "best-of-python · Developer Tools" },
+        },
+        { kind: "score", value: 22, label: "projectrank" },
+      ],
+      freshness: { asOf: "2026-11-02T00:00:00Z", stale: true },
+      note: "This list usually updates weekly but has not published since early November. The position may have changed.",
+    },
+    {
+      source: S.scorecard,
+      measured: MEASURED.scorecard,
+      status: "error",
+      message: "OpenSSF Scorecard didn't respond in time. Try again in a few minutes.",
+    },
+    {
+      source: S.packages,
+      measured: MEASURED.packages,
+      status: "pending",
+      note: "Matching this repository to its packages. Reload in a minute.",
+    },
+    unranked(
+      S.evanLi,
+      MEASURED.evanLi,
+      "Only the top 100 repositories overall and per language are listed.",
+    ),
+  ],
+};
+
+export interface PreviewVariant {
+  /** URL slug: /__preview/results/<id>. */
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly model: ResultsPageModel;
+}
+
+/** Every results-page preview, in the order the /__preview index lists them. */
+export const PREVIEW_VARIANTS: readonly PreviewVariant[] = [
+  {
+    id: "popular",
+    title: "Popular repository",
+    description: "Ranked by eight sources: ranks, percentiles, scores and list memberships.",
+    model: popular,
+  },
+  {
+    id: "small",
+    title: "Small repository",
+    description: "Ranked by two sources; the rest show “not ranked”.",
+    model: small,
+  },
+  {
+    id: "none",
+    title: "No rankings",
+    description: "Checked six sources, none list the repository: the empty state.",
+    model: none,
+  },
+  {
+    id: "states",
+    title: "Per-source states",
+    description: "Ranked, stale data, unavailable (error), still checking, and not ranked.",
+    model: states,
+  },
+];
+
+export function findPreviewVariant(id: string): PreviewVariant | undefined {
+  return PREVIEW_VARIANTS.find((v) => v.id === id);
+}

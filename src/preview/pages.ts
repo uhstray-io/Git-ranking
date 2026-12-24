@@ -1,0 +1,45 @@
+/**
+ * Dev-only design previews of the results page, built from SAMPLE fixtures
+ * (src/preview/fixtures.ts). Served only when `PREVIEW_ROUTES` is "true" (see src/router.ts);
+ * production keeps it "false", so these paths 404 there.
+ */
+import { escapeHtml } from "../html";
+import { layout, SITE_NAME } from "../pages";
+import { renderResultsPage, renderSampleBanner } from "../results/render";
+import { PREVIEW_RESULTS_PATH } from "../router";
+import { findPreviewVariant, type PreviewVariant } from "./fixtures";
+
+export function previewResultsPath(variant: PreviewVariant): string {
+  return `${PREVIEW_RESULTS_PATH}/${variant.id}`;
+}
+
+/** The /__preview index: one link per variant. */
+export function renderPreviewIndex(variants: readonly PreviewVariant[]): string {
+  const items = variants
+    .map(
+      (v) =>
+        `<li><a class="card card-link preview-link" href="${escapeHtml(previewResultsPath(v))}"><span class="preview-link-title">${escapeHtml(v.title)}</span><span class="preview-link-path"><code>${escapeHtml(previewResultsPath(v))}</code></span><span class="preview-link-description">${escapeHtml(v.description)}</span></a></li>`,
+    )
+    .join("\n");
+  return layout(
+    { title: `Design previews · ${SITE_NAME}`, noindex: true },
+    `${renderSampleBanner()}
+<section class="page-head">
+<p class="eyebrow">Dev only</p>
+<h1>Design previews</h1>
+<p class="page-lede">Mockups of the repository results page with sample data. These pages exist only when <code>PREVIEW_ROUTES</code> is <code>"true"</code>; on the live site they return 404.</p>
+</section>
+<section aria-labelledby="variants-title">
+<h2 id="variants-title" class="section-title">Results page</h2>
+<ul class="preview-grid" role="list">
+${items}
+</ul>
+</section>`,
+  );
+}
+
+/** HTML for one preview variant, or `null` if `id` names none. */
+export function renderPreviewResults(id: string): string | null {
+  const variant = findPreviewVariant(id);
+  return variant === undefined ? null : renderResultsPage(variant.model);
+}

@@ -6,20 +6,52 @@ export const LOOKUP_PATH = "/lookup";
 /** Query parameter the lookup form submits. */
 export const LOOKUP_PARAM = "q";
 
+/**
+ * Dev-only design previews (sample data), matched only when `previewRoutes` is on. GitHub owner
+ * names must start with a letter or digit, so a `/__preview/...` path is never a repo page.
+ */
+export const PREVIEW_PATH = "/__preview";
+export const PREVIEW_RESULTS_PATH = `${PREVIEW_PATH}/results`;
+
+/** `/__preview/results/<variant>`: lower-case slug, one segment. */
+const PREVIEW_RESULTS_PATTERN = /^\/__preview\/results\/([a-z0-9-]+)\/?$/;
+
 /** Result of matching a request URL against the site's routes. */
 export type Route =
   | { readonly kind: "home" }
   | { readonly kind: "repo"; readonly repo: RepoRef }
   /** `repo` is `null` when `query` is not a recognizable GitHub repository. */
   | { readonly kind: "lookup"; readonly query: string; readonly repo: RepoRef | null }
+  /** Dev-only: the list of design previews. */
+  | { readonly kind: "preview-index" }
+  /** Dev-only: one results-page preview; `variant` may name no fixture (then 404). */
+  | { readonly kind: "preview-results"; readonly variant: string }
   | { readonly kind: "not-found" };
+
+export interface RouteOptions {
+  /** Match the dev-only `/__preview` routes. Off by default; on only when PREVIEW_ROUTES="true". */
+  readonly previewRoutes?: boolean;
+}
+
+/** Whether a `PREVIEW_ROUTES` value turns the preview routes on: exactly "true", nothing else. */
+export function previewRoutesEnabled(value: string | undefined): boolean {
+  return value === "true";
+}
 
 /**
  * Map a URL to a route. Pure: no I/O, so it is trivially unit-testable.
  * `/lookup` is a single path segment, so it can never shadow a `/<owner>/<repo>` page.
  */
-export function matchRoute(url: URL): Route {
+export function matchRoute(url: URL, { previewRoutes = false }: RouteOptions = {}): Route {
   if (url.pathname === "/") return { kind: "home" };
+
+  if (previewRoutes) {
+    if (url.pathname === PREVIEW_PATH || url.pathname === `${PREVIEW_PATH}/`) {
+      return { kind: "preview-index" };
+    }
+    const preview = PREVIEW_RESULTS_PATTERN.exec(url.pathname);
+    if (preview?.[1] !== undefined) return { kind: "preview-results", variant: preview[1] };
+  }
 
   if (url.pathname === LOOKUP_PATH) {
     const query = url.searchParams.get(LOOKUP_PARAM) ?? "";

@@ -33,6 +33,7 @@ src/
     registry.ts         rankingSources (empty) and lookupAll()
   results/              Results-page design draft (used only by the previews so far)
     model.ts            ResultsPageModel view model (cards, metrics, freshness, licenses)
+    rules.ts            Pure display rules: staleness, highlight selection, card order
     render.ts           renderResultsPage(model)
   preview/              Dev-only design previews (PREVIEW_ROUTES="true" only)
     fixtures.ts         SAMPLE results-page models; previews and tests only

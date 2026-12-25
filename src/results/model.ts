@@ -7,6 +7,10 @@
  * same `source` info and status names, plus what a result card needs to show (what was
  * measured, several metrics per source, scope, freshness, license and attribution) and a
  * `pending` state.
+ *
+ * The model holds facts only. Everything derived from them (the "At a glance" highlights, the
+ * card order, whether data is stale) is computed by the pure rules in src/results/rules.ts, so
+ * no model can hand-pick a highlight or mark data stale by hand.
  */
 import type { RepoRef } from "../github";
 import type { RankingSourceInfo } from "../rankings/types";
@@ -14,11 +18,12 @@ import type { RankingSourceInfo } from "../rankings/types";
 /** Everything `renderResultsPage` needs. Plain data: no functions, safe to serialize. */
 export interface ResultsPageModel {
   readonly repo: RepoSummary;
-  /** Headline facts shown above the cards, each pointing at the card it came from. */
-  readonly highlights: readonly Highlight[];
-  /** One entry per source checked, in display order. */
+  /** One entry per source checked, in any order: the renderer orders them. */
   readonly results: readonly SourceResult[];
-  /** ISO 8601 time the page was assembled. Ages ("3 days ago") are measured from this. */
+  /**
+   * ISO 8601 time the page was assembled: the page's "now". Ages ("3 days ago") and staleness
+   * are measured from this, never from the clock, so rendering is a pure function of the model.
+   */
   readonly generatedAt: string;
   /**
    * True when the values are made up (design previews, tests). Renders the "Sample data"
@@ -35,31 +40,51 @@ export interface RepoSummary extends RepoRef {
   readonly topics?: readonly string[];
 }
 
-export interface Highlight {
-  /** Short, prominent value, e.g. "#22" or "Top 0.01%". */
-  readonly value: string;
-  /** What the value means, e.g. "most-starred repository on GitHub". */
-  readonly label: string;
-  /** `source.id` of the result card this comes from; the highlight links to it. */
-  readonly sourceId: string;
-}
-
 /** A source plus how it must be credited. */
 export interface SourceInfo extends RankingSourceInfo {
-  /** Data license, e.g. { name: "CC BY-SA 4.0", url: "https://creativecommons.org/..." }. */
-  readonly license?: License;
+  /** Terms the data comes under. Required, so every source states one, even "not stated". */
+  readonly license: SourceLicense;
   /**
-   * Credit line shown on the card, e.g. "Data from awesome.ecosyste.ms". Required where the
-   * license demands attribution (CC BY, CC BY-SA, CC BY-ND).
+   * Credit line shown on the card and under "Sources & licenses", e.g. "Data from ecosyste.ms".
+   * Required where the license demands attribution (CC BY, CC BY-SA, CC BY-ND). A source with
+   * no stated license is credited as "Data from <name>" when this is omitted.
    */
   readonly attribution?: string;
-  /** How often the source publishes new data, e.g. "daily" or "weekly". */
-  readonly cadence?: string;
+  /** How often the source publishes new data. Without one, its data is never shown as stale. */
+  readonly cadence?: Cadence;
 }
 
-export interface License {
+/**
+ * Terms a source's data comes under.
+ * - `license`: a published data license, e.g. CC BY-SA 4.0.
+ * - `computed`: there is no third-party dataset; Git Ranking computes the value from a
+ *   service's API (e.g. GitHub star ranks). Shown as a credit plus a link to the service's
+ *   terms, never as a data license.
+ * - `not-stated`: no license was found. Shown as "License not stated"; the source is still
+ *   credited.
+ */
+export type SourceLicense =
+  | { readonly kind: "license"; readonly name: string; readonly url?: string }
+  | {
+      readonly kind: "computed";
+      /** e.g. "Computed by Git Ranking from GitHub API data". */
+      readonly text: string;
+      /** The terms the underlying data is used under, e.g. GitHub's Terms of Service. */
+      readonly terms: Link;
+    }
+  | { readonly kind: "not-stated" };
+
+export interface Link {
   readonly name: string;
-  readonly url?: string;
+  readonly url: string;
+}
+
+/** Update cadence as a duration: { every: 1, unit: "week" } is weekly. */
+export interface Cadence {
+  /** A positive whole number. */
+  readonly every: number;
+  /** For staleness a month counts as 30 days and a year as 365 days. */
+  readonly unit: "hour" | "day" | "week" | "month" | "year";
 }
 
 /** What a metric applies to: the whole of GitHub, one language, one topic or category, ... */
@@ -124,12 +149,13 @@ export interface ListItem {
   readonly detail?: string;
 }
 
-/** When the source's data was produced, and whether it is older than the source's cadence. */
+/**
+ * When the source's data was produced. Whether it is stale is derived from this, the source's
+ * cadence and the page's `generatedAt` (`isStale`, src/results/rules.ts).
+ */
 export interface Freshness {
   /** ISO 8601 date or timestamp of the source data (or of our last crawl of it). */
   readonly asOf: string;
-  /** Set by whoever builds the model, from the source's cadence and our caching rules. */
-  readonly stale?: boolean;
 }
 
 interface ResultBase {
@@ -151,11 +177,10 @@ export type SourceResult =
       readonly note?: string;
     })
   | (ResultBase & {
+      /** Collapsed with the other unranked sources into one "Not listed in: ..." line. */
       readonly status: "unranked";
       /** When we last checked the source (list-only sources: last crawl). */
       readonly freshness?: Freshness;
-      /** e.g. "Only the top 100 repositories per language are listed." */
-      readonly note?: string;
     })
   | (ResultBase & {
       readonly status: "error";
@@ -169,3 +194,10 @@ export type SourceResult =
     });
 
 export type ResultStatus = SourceResult["status"];
+
+export type RankedResult = Extract<SourceResult, { status: "ranked" }>;
+
+export type UnrankedResult = Extract<SourceResult, { status: "unranked" }>;
+
+/** A result shown as its own card: every status except "unranked" (collapsed into one line). */
+export type CardResult = Exclude<SourceResult, { status: "unranked" }>;

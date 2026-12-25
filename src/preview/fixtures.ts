@@ -9,32 +9,43 @@
  * will need to show. None of them is connected (see src/rankings/registry.ts).
  */
 import type { ResultsPageModel, SourceInfo, SourceResult } from "../results/model";
+import { GITHUB_STAR_RANK_SOURCE_ID } from "../results/rules";
 
-/** Fixed "now" for every sample page, so ages ("3 days ago") are stable. */
+/** Fixed "now" for every sample page, so ages and staleness are stable. */
 const GENERATED_AT = "2026-12-24T12:00:00Z";
 
-const CC_BY_SA = { name: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/" };
+const CC_BY_SA = {
+  kind: "license",
+  name: "CC BY-SA 4.0",
+  url: "https://creativecommons.org/licenses/by-sa/4.0/",
+} as const;
+
+const DAILY = { every: 1, unit: "day" } as const;
+const WEEKLY = { every: 1, unit: "week" } as const;
 
 /** Source metadata as real cards would show it (names, links and licenses per the survey). */
 export const SAMPLE_SOURCES = {
   githubStars: {
-    id: "github-stars",
+    id: GITHUB_STAR_RANK_SOURCE_ID,
     name: "GitHub star rank",
     homepage: "https://docs.github.com/en/rest/search/search",
-    attribution: "Computed by Git Ranking from the GitHub Search API",
     license: {
-      name: "GitHub Terms of Service",
-      url: "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+      kind: "computed",
+      text: "Computed by Git Ranking from GitHub API data",
+      terms: {
+        name: "GitHub Terms of Service",
+        url: "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+      },
     },
-    cadence: "every few hours",
+    cadence: { every: 6, unit: "hour" },
   },
   evanLi: {
     id: "evanli-github-ranking",
     name: "EvanLi/Github-Ranking",
     homepage: "https://github.com/EvanLi/Github-Ranking",
     attribution: "Data from EvanLi/Github-Ranking",
-    license: { name: "MIT", url: "https://opensource.org/license/mit" },
-    cadence: "daily",
+    license: { kind: "license", name: "MIT", url: "https://opensource.org/license/mit" },
+    cadence: DAILY,
   },
   awesome: {
     id: "awesome-ecosystems",
@@ -42,7 +53,7 @@ export const SAMPLE_SOURCES = {
     homepage: "https://awesome.ecosyste.ms",
     attribution: "Data from ecosyste.ms",
     license: CC_BY_SA,
-    cadence: "daily",
+    cadence: DAILY,
   },
   packages: {
     id: "packages-ecosystems",
@@ -50,15 +61,19 @@ export const SAMPLE_SOURCES = {
     homepage: "https://packages.ecosyste.ms",
     attribution: "Data from ecosyste.ms",
     license: CC_BY_SA,
-    cadence: "daily",
+    cadence: DAILY,
   },
   scorecard: {
     id: "openssf-scorecard",
     name: "OpenSSF Scorecard",
     homepage: "https://scorecard.dev",
     attribution: "Data from OpenSSF Scorecard",
-    license: { name: "CDLA Permissive 2.0", url: "https://cdla.dev/permissive-2-0/" },
-    cadence: "weekly",
+    license: {
+      kind: "license",
+      name: "CDLA Permissive 2.0",
+      url: "https://cdla.dev/permissive-2-0/",
+    },
+    cadence: WEEKLY,
   },
   bestOf: {
     id: "best-of-lists",
@@ -66,29 +81,38 @@ export const SAMPLE_SOURCES = {
     homepage: "https://github.com/best-of-lists/best-of",
     attribution: "Data from best-of-lists",
     license: CC_BY_SA,
-    cadence: "weekly",
+    cadence: WEEKLY,
   },
   openDigger: {
     id: "opendigger-openrank",
     name: "OpenDigger OpenRank",
     homepage: "https://github.com/X-lab2017/open-digger",
-    license: { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
-    cadence: "monthly",
+    license: {
+      kind: "license",
+      name: "CC0 1.0",
+      url: "https://creativecommons.org/publicdomain/zero/1.0/",
+    },
+    cadence: { every: 1, unit: "month" },
   },
   risingStars: {
     id: "js-rising-stars",
     name: "JavaScript Rising Stars",
     homepage: "https://risingstars.js.org",
-    // The survey found no license on the data repo: the card says "License not stated".
-    cadence: "yearly",
+    // The survey found no license on the data repo: "License not stated", credited by name.
+    license: { kind: "not-stated" },
+    cadence: { every: 1, unit: "year" },
   },
   ross: {
     id: "ross-index",
     name: "ROSS Index (Runa Capital)",
     homepage: "https://runacap.com/ross-index/",
     attribution: "Data from the ROSS Index by Runa Capital",
-    license: { name: "CC BY-ND 4.0", url: "https://creativecommons.org/licenses/by-nd/4.0/" },
-    cadence: "quarterly",
+    license: {
+      kind: "license",
+      name: "CC BY-ND 4.0",
+      url: "https://creativecommons.org/licenses/by-nd/4.0/",
+    },
+    cadence: { every: 3, unit: "month" },
   },
 } as const satisfies Record<string, SourceInfo>;
 
@@ -106,15 +130,13 @@ const MEASURED = {
   ross: "Fastest-growing open-source startups by star growth",
 } as const;
 
-/** Every source checked, none listing the repo: the "not ranked" card for each. */
-function unranked(source: SourceInfo, measured: string, note?: string): SourceResult {
-  return {
-    source,
-    measured,
-    status: "unranked",
-    freshness: { asOf: "2026-12-24T06:00:00Z" },
-    ...(note === undefined ? {} : { note }),
-  };
+/** A source that was checked and does not list the repo, checked at `asOf`. */
+function unranked(
+  source: SourceInfo,
+  measured: string,
+  asOf = "2026-12-24T06:00:00Z",
+): SourceResult {
+  return { source, measured, status: "unranked", freshness: { asOf } };
 }
 
 const popular: ResultsPageModel = {
@@ -128,12 +150,6 @@ const popular: ResultsPageModel = {
     stars: 248_310,
     topics: ["ui", "components", "frontend", "javascript"],
   },
-  highlights: [
-    { value: "#22", label: "most-starred repository on GitHub", sourceId: S.githubStars.id },
-    { value: "Top 0.01%", label: "of npm packages by downloads", sourceId: S.packages.id },
-    { value: "87", label: "awesome lists include it", sourceId: S.awesome.id },
-    { value: "7.3 / 10", label: "OpenSSF Scorecard security score", sourceId: S.scorecard.id },
-  ],
   results: [
     {
       source: S.githubStars,
@@ -266,22 +282,17 @@ const small: ResultsPageModel = {
     stars: 412,
     topics: ["toml", "parser"],
   },
-  highlights: [
-    {
-      value: "#38",
-      label: "most-starred repository on the toml topic",
-      sourceId: S.githubStars.id,
-    },
-    { value: "2", label: "awesome lists include it", sourceId: S.awesome.id },
-  ],
   results: [
     {
       source: S.githubStars,
       measured: MEASURED.githubStars,
       status: "ranked",
       metrics: [
-        { kind: "rank", rank: 38, scope: { kind: "topic", label: "Topic: toml" } },
+        // The first two are past the GitHub star rank highlight thresholds (100,000 overall,
+        // 10,000 per language or topic): shown here, but only the topic rank is highlighted.
+        { kind: "rank", rank: 389_120, scope: { kind: "global", label: "All of GitHub" } },
         { kind: "rank", rank: 14_210, scope: { kind: "language", label: "Rust" } },
+        { kind: "rank", rank: 38, scope: { kind: "topic", label: "Topic: toml" } },
       ],
       freshness: { asOf: "2026-12-24T09:00:00Z" },
     },
@@ -303,13 +314,10 @@ const small: ResultsPageModel = {
       ],
       freshness: { asOf: "2026-12-23T18:00:00Z" },
     },
-    unranked(
-      S.evanLi,
-      MEASURED.evanLi,
-      "Only the top 100 repositories overall and per language are listed.",
-    ),
-    unranked(S.scorecard, MEASURED.scorecard, "Scorecard has not scanned this repository."),
-    unranked(S.openDigger, MEASURED.openDigger),
+    unranked(S.evanLi, MEASURED.evanLi),
+    unranked(S.scorecard, MEASURED.scorecard),
+    // A monthly source, last crawled earlier in the month: the "checked" line lists each date.
+    unranked(S.openDigger, MEASURED.openDigger, "2026-12-02T00:00:00Z"),
   ],
 };
 
@@ -322,16 +330,11 @@ const none: ResultsPageModel = {
     description: "A fictional brand-new repository, used to preview a page with no rankings.",
     stars: 3,
   },
-  highlights: [],
   results: [
-    unranked(
-      S.evanLi,
-      MEASURED.evanLi,
-      "Only the top 100 repositories overall and per language are listed.",
-    ),
+    unranked(S.evanLi, MEASURED.evanLi),
     unranked(S.awesome, MEASURED.awesome),
-    unranked(S.packages, MEASURED.packages, "No published package links to this repository."),
-    unranked(S.scorecard, MEASURED.scorecard, "Scorecard has not scanned this repository."),
+    unranked(S.packages, MEASURED.packages),
+    unranked(S.scorecard, MEASURED.scorecard),
     unranked(S.bestOf, MEASURED.bestOf),
     unranked(S.openDigger, MEASURED.openDigger),
   ],
@@ -349,14 +352,6 @@ const states: ResultsPageModel = {
     stars: 8_420,
     topics: ["cli", "developer-tools"],
   },
-  highlights: [
-    {
-      value: "#1,105",
-      label: "most-starred Python repository",
-      sourceId: S.githubStars.id,
-    },
-    { value: "#14", label: "in best-of-lists Developer Tools", sourceId: S.bestOf.id },
-  ],
   results: [
     {
       source: S.githubStars,
@@ -380,8 +375,8 @@ const states: ResultsPageModel = {
         },
         { kind: "score", value: 22, label: "projectrank" },
       ],
-      freshness: { asOf: "2026-11-02T00:00:00Z", stale: true },
-      note: "This list usually updates weekly but has not published since early November. The position may have changed.",
+      // Weekly source, 52.5 days old at GENERATED_AT: more than twice its cadence, so stale.
+      freshness: { asOf: "2026-11-02T00:00:00Z" },
     },
     {
       source: S.scorecard,
@@ -395,11 +390,7 @@ const states: ResultsPageModel = {
       status: "pending",
       note: "Matching this repository to its packages. Reload in a minute.",
     },
-    unranked(
-      S.evanLi,
-      MEASURED.evanLi,
-      "Only the top 100 repositories overall and per language are listed.",
-    ),
+    unranked(S.evanLi, MEASURED.evanLi),
   ],
 };
 
@@ -422,19 +413,21 @@ export const PREVIEW_VARIANTS: readonly PreviewVariant[] = [
   {
     id: "small",
     title: "Small repository",
-    description: "Ranked by two sources; the rest show “not ranked”.",
+    description:
+      "Ranked by two sources (a star rank past the highlight thresholds); the rest collapse into one “Not listed in” line.",
     model: small,
   },
   {
     id: "none",
     title: "No rankings",
-    description: "Checked six sources, none list the repository: the empty state.",
+    description: "Checked six sources, none list the repository: the compact empty state.",
     model: none,
   },
   {
     id: "states",
     title: "Per-source states",
-    description: "Ranked, stale data, unavailable (error), still checking, and not ranked.",
+    description:
+      "Ranked, stale data (derived from the cadence), unavailable (error), still checking, and not ranked.",
     model: states,
   },
 ];

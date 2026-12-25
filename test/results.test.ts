@@ -18,6 +18,36 @@ function card(html: string, sourceId: string): string {
   return html.slice(start, html.indexOf("</article>", start));
 }
 
+/** The HTML between `<... class="<className>` and its closing tag `</<tag>>`. */
+function block(html: string, className: string, tag: string): string {
+  const start = html.indexOf(`class="${className}`);
+  expect(start, className).toBeGreaterThan(-1);
+  return html.slice(start, html.indexOf(`</${tag}>`, start));
+}
+
+/** Source ids of the cards, in page order. */
+function cardOrder(html: string): string[] {
+  return [...html.matchAll(/<article class="card result-card [^"]*" id="source-([^"]+)"/g)].map(
+    (m) => m[1] ?? "",
+  );
+}
+
+/** Source ids the "At a glance" tiles link to, in order. */
+function tileOrder(html: string): string[] {
+  return [...html.matchAll(/<a class="card card-link highlight" href="#source-([^"]+)"/g)].map(
+    (m) => m[1] ?? "",
+  );
+}
+
+/** The "Sources & licenses" entry for one source, by name. */
+function credit(html: string, name: string): string {
+  const section = block(html, "section sources-section", "section");
+  const at = section.indexOf(`>${name}</`);
+  expect(at, `credit for ${name}`).toBeGreaterThan(-1);
+  const start = section.lastIndexOf('<li class="source-credit">', at);
+  return section.slice(start, section.indexOf("</li>", start));
+}
+
 describe("preview fixtures", () => {
   it("are all marked as sample data and use fictional repositories", () => {
     expect(PREVIEW_VARIANTS.map((v) => v.id)).toEqual(["popular", "small", "none", "states"]);
@@ -30,9 +60,16 @@ describe("preview fixtures", () => {
   it("give every source that requires attribution an attribution line", () => {
     const sources: readonly SourceInfo[] = Object.values(SAMPLE_SOURCES);
     for (const source of sources) {
-      if (source.license?.name.startsWith("CC BY")) {
+      if (source.license.kind === "license" && source.license.name.startsWith("CC BY")) {
         expect(source.attribution, source.id).toBeTruthy();
       }
+    }
+  });
+
+  it("hold no hand-picked highlights or stale flags", () => {
+    for (const v of PREVIEW_VARIANTS) {
+      expect(v.model).not.toHaveProperty("highlights");
+      expect(JSON.stringify(v.model)).not.toMatch(/"(?:stale|highlights)"/);
     }
   });
 });
@@ -58,20 +95,39 @@ describe("renderResultsPage", () => {
       expect(html).not.toMatch(/<link [^>]*href="(?:https?:)?\/\//);
     });
 
+    it("keeps the Preview badge and the coming-soon footer", () => {
+      expect(html).toContain('<span class="badge badge-soon">Preview</span>');
+      expect(html).toContain("Rankings are coming soon");
+    });
+
     it("shows the repository header with a GitHub link", () => {
       const { owner, repo } = model.repo;
       expect(html).toContain(`<span class="repo-owner">${owner}/</span>${repo}</h1>`);
       expect(html).toContain(`href="https://github.com/${owner}/${repo}"`);
     });
 
-    it("renders one card per source, each with its link, what it measures and its license", () => {
-      for (const result of model.results) {
+    it("renders a card per listed source and one not-listed line for the rest", () => {
+      const listed = model.results.filter((r) => r.status !== "unranked");
+      const unlisted = model.results.filter((r) => r.status === "unranked");
+      expect(cardOrder(html)).toHaveLength(listed.length);
+      for (const result of listed) {
         const c = card(html, result.source.id);
         expect(c).toContain(`href="${result.source.homepage}"`);
         expect(c).toContain(result.source.name);
         expect(c).toContain(result.measured);
-        expect(c).toContain(result.source.license?.name ?? "License not stated");
-        if (result.source.attribution !== undefined) expect(c).toContain(result.source.attribution);
+        expect(c).toContain('<span class="credit">');
+      }
+      if (unlisted.length === 0) {
+        expect(html).not.toContain("not-listed");
+      } else {
+        const line = block(html, "card not-listed", "article");
+        expect(line).toContain("Not listed in:</span>");
+        for (const r of unlisted) {
+          expect(line).toContain(`<a href="${r.source.homepage}">${r.source.name}</a>`);
+          expect(html).not.toContain(`id="source-${r.source.id}"`);
+        }
+        expect(html.match(/class="card not-listed"/g)).toHaveLength(1);
+        expect(line).toContain('<p class="not-listed-checked">Checked');
       }
     });
 
@@ -82,21 +138,55 @@ describe("renderResultsPage", () => {
     });
 
     it("links each highlight to a card on the page", () => {
-      for (const h of model.highlights) {
-        expect(html).toContain(`href="#source-${h.sourceId}"`);
-        expect(html).toContain(`id="source-${h.sourceId}"`);
+      for (const id of tileOrder(html)) {
+        expect(html).toContain(`id="source-${id}"`);
+      }
+    });
+
+    it("credits every source on the page under Sources & licenses", () => {
+      const section = block(html, "section sources-section", "section");
+      expect(html).toContain(
+        '<h2 id="sources-title" class="section-title">Sources &amp; licenses</h2>',
+      );
+      expect(section.match(/<li class="source-credit">/g)).toHaveLength(model.results.length);
+      for (const { source, measured } of model.results) {
+        const c = credit(html, source.name);
+        expect(c).toContain(`href="${source.homepage}"`);
+        expect(c).toContain(`<dt>Provides</dt><dd>${measured}</dd>`);
+        if (source.license.kind === "license") expect(c).toContain(source.license.name);
+        if (source.attribution !== undefined) expect(c).toContain(source.attribution);
       }
     });
   });
 
-  it("popular: shows ranks, percentiles, scores, memberships and counts", () => {
+  it("popular: orders cards and derives the highlights by rule", () => {
     const html = renderResultsPage(variant("popular"));
     expect(html).toContain("Ranked in <strong>8</strong> of 8 sources");
-    expect(html).toContain('<span class="highlight-value">#22</span>');
+    expect(cardOrder(html)).toEqual([
+      "github-stars",
+      "evanli-github-ranking",
+      "js-rising-stars",
+      "best-of-lists",
+      "packages-ecosystems",
+      "awesome-ecosystems",
+      "openssf-scorecard",
+      "opendigger-openrank",
+    ]);
+    expect(tileOrder(html)).toEqual(cardOrder(html).slice(0, 4));
+    const tiles = block(html, "highlights", "ul");
+    expect(tiles).toContain(
+      '<span class="highlight-value"><span class="metric-hash">#</span>22</span><span class="highlight-label">All of GitHub</span><span class="highlight-source">GitHub star rank</span>',
+    );
+    expect(tiles).toContain('<span class="highlight-label">2025 · UI Components</span>');
+  });
+
+  it("popular: keeps the number formats", () => {
+    const html = renderResultsPage(variant("popular"));
     const stars = card(html, "github-stars");
     expect(stars).toContain('<span class="metric-hash">#</span>22</span>');
     expect(stars).toContain("All of GitHub");
     expect(stars).toContain("Topic: components");
+    expect(stars).toContain("updated every 6 hours");
     expect(card(html, "evanli-github-ranking")).toContain("of 100 · Most stars");
     const pkg = card(html, "packages-ecosystems");
     expect(pkg).toContain("Top 0.01%");
@@ -113,38 +203,98 @@ describe("renderResultsPage", () => {
     const scorecard = card(html, "openssf-scorecard");
     expect(scorecard).toContain('7.3<span class="metric-max"> / 10</span>');
     expect(scorecard).toContain('<rect class="score-bar-fill" width="73" height="4"/>');
-    expect(card(html, "opendigger-openrank")).toContain("3,708.2");
+    const openRank = card(html, "opendigger-openrank");
+    expect(openRank).toContain("3,708.2");
+    expect(openRank).toContain("A score, not a position");
     expect(card(html, "js-rising-stars")).toContain("License not stated");
     expect(html).toContain(
       'As of <time datetime="2026-12-23T18:00:00Z">Dec 23, 2026</time> (1 day ago)',
     );
+    expect(html).not.toContain("Stale data");
   });
 
-  it("small: two ranked sources, the rest not ranked", () => {
+  it("credits computed and unlicensed sources without inventing a license", () => {
+    const html = renderResultsPage(variant("popular"));
+    const tos = "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service";
+    const stars = credit(html, "GitHub star rank");
+    expect(stars).toContain(
+      `<dt>Terms</dt><dd>Computed by Git Ranking from GitHub API data. Not a data license: see the <a href="${tos}">GitHub Terms of Service</a>.</dd>`,
+    );
+    expect(stars).not.toContain("<dt>License</dt>");
+    expect(card(html, "github-stars")).toContain(
+      `<span class="credit">Computed by Git Ranking from GitHub API data &middot; <a href="${tos}">GitHub Terms of Service</a></span>`,
+    );
+    const rising = credit(html, "JavaScript Rising Stars");
+    expect(rising).toContain("<dt>License</dt><dd>License not stated</dd>");
+    expect(rising).toContain("<dt>Attribution</dt><dd>Data from JavaScript Rising Stars</dd>");
+    expect(card(html, "js-rising-stars")).toContain(
+      '<span class="credit">Data from JavaScript Rising Stars &middot; License not stated</span>',
+    );
+    expect(credit(html, "OpenDigger OpenRank")).toContain(
+      "<dt>Attribution</dt><dd>None required</dd>",
+    );
+  });
+
+  it("small: highlights only star ranks within the thresholds; collapses the rest", () => {
     const html = renderResultsPage(variant("small"));
     expect(html).toContain("Ranked in <strong>2</strong> of 5 sources &middot; 3 not ranked");
-    expect(html.match(/class="card result-card result-ranked/g)).toHaveLength(2);
-    expect(html.match(/class="card result-card result-unranked/g)).toHaveLength(3);
-    expect(card(html, "evanli-github-ranking")).toContain("Not listed in this source.");
+    expect(cardOrder(html)).toEqual(["github-stars", "awesome-ecosystems"]);
+    const stars = card(html, "github-stars");
+    expect(stars).toContain('<span class="metric-hash">#</span>389,120');
+    expect(stars).toContain('<span class="metric-hash">#</span>14,210');
+    const tiles = block(html, "highlights", "ul");
+    expect(tileOrder(html)).toEqual(["github-stars", "awesome-ecosystems"]);
+    expect(tiles).toContain('<span class="metric-hash">#</span>38</span>');
+    expect(tiles).not.toContain("389,120");
+    expect(tiles).not.toContain("14,210");
+    const line = block(html, "card not-listed", "article");
+    expect(line).toMatch(
+      /Not listed in:<\/span> <a [^>]+>EvanLi\/Github-Ranking<\/a>, <a [^>]+>OpenDigger OpenRank<\/a>, <a [^>]+>OpenSSF Scorecard<\/a><\/p>/,
+    );
+    // Checked on different days: one date per source.
+    expect(line).toContain(
+      'Checked: EvanLi/Github-Ranking <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time> &middot; OpenDigger OpenRank <time datetime="2026-12-02T00:00:00Z">Dec 2, 2026</time>',
+    );
   });
 
-  it("none: shows the empty state and no highlights", () => {
+  it("none: a compact empty state, one not-listed line and no highlights", () => {
     const html = renderResultsPage(variant("none"));
     expect(html).toContain('<div class="card empty-state">');
     expect(html).toContain("sample-org/new-project isn’t ranked by any source yet.");
-    expect(html).toContain("We checked 6 sources");
+    expect(html).toContain("None of the 6 sources checked list it.");
     expect(html).toContain("Sources checked</h2>");
     expect(html).not.toContain('class="highlights"');
-    expect(html).not.toContain("result-ranked");
+    expect(cardOrder(html)).toEqual([]);
+    const line = block(html, "card not-listed", "article");
+    expect(line.match(/<a /g)).toHaveLength(6);
+    // All checked the same day: a single date.
+    expect(line).toContain(
+      '<p class="not-listed-checked">Checked <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time> (today)</p>',
+    );
   });
 
-  it("states: shows stale, error, pending and not-ranked cards", () => {
+  it("states: derives stale data and orders ranked, stale, unavailable, checking, not listed", () => {
     const html = renderResultsPage(variant("states"));
+    expect(cardOrder(html)).toEqual([
+      "github-stars",
+      "best-of-lists",
+      "openssf-scorecard",
+      "packages-ecosystems",
+    ]);
+    expect(html.indexOf('id="source-packages-ecosystems"')).toBeLessThan(
+      html.indexOf('class="card not-listed"'),
+    );
     const stale = card(html, "best-of-lists");
     expect(html).toContain('class="card result-card result-ranked result-stale"');
     expect(stale).toContain('<span class="badge badge-warning">Stale data</span>');
     expect(stale).toContain('class="freshness freshness-stale"');
     expect(stale).toContain("(52 days ago)");
+    expect(stale).toContain(
+      '<p class="result-stale-note">Usually updates weekly; last data is 52 days old. The position may have changed.</p>',
+    );
+    expect(card(html, "github-stars")).not.toContain("Stale");
+    // Stale cards never become highlights.
+    expect(tileOrder(html)).toEqual(["github-stars"]);
     const error = card(html, "openssf-scorecard");
     expect(error).toContain('<span class="badge badge-danger">Unavailable</span>');
     expect(error).toContain("didn&#39;t respond in time");
@@ -154,10 +304,19 @@ describe("renderResultsPage", () => {
     );
     expect(pending).toContain('<span class="badge badge-soon">Checking</span>');
     expect(pending).toContain('<div class="skeleton" aria-hidden="true">');
-    expect(card(html, "evanli-github-ranking")).toContain(
+    expect(block(html, "card not-listed", "article")).toContain(
       '<span class="badge badge-muted">Not ranked</span>',
     );
     expect(html).toContain("1 not ranked &middot; 1 still checking &middot; 1 unavailable");
+  });
+
+  it("measures staleness from generatedAt, not the clock", () => {
+    const base = variant("states");
+    const later = renderResultsPage({ ...base, generatedAt: "2026-11-16T00:00:00Z" });
+    // best-of-lists (weekly) is exactly 14 days old: not stale yet.
+    expect(later).not.toContain("Stale data");
+    const justOver = renderResultsPage({ ...base, generatedAt: "2026-11-16T00:00:00.001Z" });
+    expect(card(justOver, "best-of-lists")).toContain("Stale data");
   });
 
   it("renders no banner and allows indexing for real (non-sample) data", () => {
@@ -171,13 +330,20 @@ describe("renderResultsPage", () => {
     const x = `<script>alert("x")</script><img src=x onerror='y'>&`;
     const escaped =
       "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&lt;img src=x onerror=&#39;y&#39;&gt;&amp;";
-    const source = {
+    const source: SourceInfo = {
       id: "evil",
       name: x,
       homepage: `https://evil.example/"${x}`,
       attribution: x,
-      license: { name: x, url: `https://license.example/"${x}` },
-      cadence: x,
+      license: { kind: "license", name: x, url: `https://license.example/"${x}` },
+      cadence: { every: 1, unit: "day" },
+    };
+    const computed: SourceInfo = {
+      id: "evil-computed",
+      name: x,
+      homepage: source.homepage,
+      cadence: { every: 1, unit: "day" },
+      license: { kind: "computed", text: x, terms: { name: x, url: `https://tos.example/"${x}` } },
     };
     const results: SourceResult[] = [
       {
@@ -201,15 +367,28 @@ describe("renderResultsPage", () => {
         entryUrl: `https://entry.example/"${x}`,
         note: x,
       },
-      { source: { ...source, id: "evil-2" }, measured: x, status: "unranked", note: x },
+      {
+        source: { ...computed, id: "evil-stale" },
+        measured: x,
+        status: "ranked",
+        metrics: [{ kind: "rank", rank: 3, scope: { kind: "topic", label: x } }],
+        freshness: { asOf: "2026-01-01T00:00:00Z" },
+        note: x,
+      },
+      { source: { ...source, id: "evil-2" }, measured: x, status: "unranked" },
+      {
+        source: { ...computed, id: "evil-5", license: { kind: "not-stated" } },
+        measured: x,
+        status: "unranked",
+        freshness: { asOf: x },
+      },
       { source: { ...source, id: "evil-3" }, measured: x, status: "error", message: x },
-      { source: { ...source, id: "evil-4" }, measured: x, status: "pending", note: x },
+      { source: { ...computed, id: "evil-4" }, measured: x, status: "pending", note: x },
     ];
     const html = renderResultsPage({
       sample: true,
-      generatedAt: x,
+      generatedAt: "2026-12-24T12:00:00Z",
       repo: { owner: "o", repo: "r", description: x, language: x, topics: [x] },
-      highlights: [{ value: x, label: x, sourceId: "evil" }],
       results,
     });
     // The payload's text survives (escaped), so check for live markup rather than CSP_UNSAFE.
@@ -218,6 +397,21 @@ describe("renderResultsPage", () => {
     expect(html).not.toContain('"<');
     expect(html).toContain(escaped);
     expect(html).toContain(`href="https://evil.example/&quot;${escaped}"`);
+    expect(html).toContain(`href="https://tos.example/&quot;${escaped}"`);
+    // Every new place a value lands: highlight tile, stale card, not-listed line, credits.
+    expect(block(html, "highlights", "ul")).toContain(
+      `<span class="highlight-label">of 2 · ${escaped}</span><span class="highlight-source">${escaped}</span>`,
+    );
+    expect(card(html, "evil-stale")).toContain("Stale data");
+    expect(block(html, "card not-listed", "article")).toContain(`>${escaped}</a>, <a `);
+    expect(block(html, "card not-listed", "article")).toContain(
+      `<time datetime="${escaped}">${escaped}</time>`,
+    );
+    const credits = block(html, "section sources-section", "section");
+    expect(credits).toContain(`<dt>Provides</dt><dd>${escaped}</dd>`);
+    expect(credits).toContain(`<dt>Attribution</dt><dd>${escaped}</dd>`);
+    expect(credits).toContain(`<dt>Terms</dt><dd>${escaped}. Not a data license`);
+    expect(credits).toContain(`<dt>Attribution</dt><dd>Data from ${escaped}</dd>`);
   });
 
   it("does not link non-http(s) URLs from source data", () => {
@@ -231,6 +425,11 @@ describe("renderResultsPage", () => {
           ...first,
           source: { ...first.source, homepage: "javascript:alert(1)" },
           entryUrl: "data:text/html,hi",
+        },
+        {
+          source: { ...first.source, id: "u", homepage: "javascript:alert(2)" },
+          measured: "m",
+          status: "unranked",
         },
       ],
     });

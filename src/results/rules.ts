@@ -173,12 +173,16 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   return 0;
 }
 
-/** The result's best highlightable metric, or undefined if it has none. Ties: earlier metric. */
-export function bestCandidate(result: RankedResult): Candidate | undefined {
+/**
+ * The result's best highlightable metric, optionally only of one tier, or undefined if it has
+ * none. Ties: the earlier metric.
+ */
+export function bestCandidate(result: RankedResult, tier?: Tier): Candidate | undefined {
   let best: Candidate | undefined;
   for (const metric of result.metrics) {
     const c = candidate(result.source.id, metric);
-    if (c !== undefined && (best === undefined || compareCandidates(c, best) < 0)) best = c;
+    if (c === undefined || (tier !== undefined && c.tier !== tier)) continue;
+    if (best === undefined || compareCandidates(c, best) < 0) best = c;
   }
   return best;
 }
@@ -248,28 +252,57 @@ export interface Highlight {
   readonly metric: Metric;
 }
 
+/** Highlight tiers in priority order: rank, percentile, membership, bounded score. */
+const TIERS: readonly Tier[] = [0, 1, 2, 3];
+
 /**
  * Up to MAX_HIGHLIGHTS tiles, at most one per source, from fresh ranked cards only (stale,
- * unavailable, checking and not-ranked cards never produce one). Each source offers its best
- * metric by priority: best position rank (broadest scope, then lowest #), best percentile,
- * largest membership count, best bounded score. Counts and open-ended scores are never
- * highlighted, nor GitHub star ranks past the thresholds above. Ties go to the source name. The
- * tiles come out in the same order as the cards.
+ * unavailable, checking and not-ranked cards never produce one).
+ *
+ * 1. One tile per metric kind, in priority order: the best position rank (broadest scope, then
+ *    lowest #, then the larger ranked set), the best percentile, the largest membership count,
+ *    the best bounded score. Each pick skips sources that already have a tile.
+ * 2. Slots left over (a kind had no eligible metric) go to the remaining sources' best
+ *    metrics, by the same priority as the cards, still one per source.
+ *
+ * Counts and open-ended scores are never highlighted, nor GitHub star ranks past the
+ * thresholds above. Ties go to the source name, then id. The tiles are listed in the order of
+ * the cards they link to, so the two always agree.
  */
 export function selectHighlights(results: readonly SourceResult[], now: string): Highlight[] {
-  const seen = new Set<string>();
-  const highlights: Highlight[] = [];
-  for (const result of orderResults(results, now).ranked) {
-    if (highlights.length === MAX_HIGHLIGHTS) break;
-    if (seen.has(result.source.id)) continue;
-    const best = bestCandidate(result);
-    if (best === undefined) continue;
-    seen.add(result.source.id);
-    highlights.push({
-      sourceId: result.source.id,
-      sourceName: result.source.name,
-      metric: best.metric,
-    });
+  const cards = orderResults(results, now).ranked;
+  const picked = new Map<RankedResult, Metric>();
+  const sourceTaken = (r: RankedResult): boolean =>
+    [...picked.keys()].some((p) => p.source.id === r.source.id);
+
+  for (const tier of TIERS) {
+    if (picked.size === MAX_HIGHLIGHTS) break;
+    let best: { result: RankedResult; candidate: Candidate } | undefined;
+    for (const result of cards) {
+      if (sourceTaken(result)) continue;
+      const c = bestCandidate(result, tier);
+      if (c === undefined) continue;
+      if (
+        best === undefined ||
+        (compareCandidates(c, best.candidate) || compareSources(result, best.result)) < 0
+      ) {
+        best = { result, candidate: c };
+      }
+    }
+    if (best !== undefined) picked.set(best.result, best.candidate.metric);
   }
-  return highlights;
+
+  for (const result of cards) {
+    if (picked.size === MAX_HIGHLIGHTS) break;
+    if (sourceTaken(result)) continue;
+    const c = bestCandidate(result);
+    if (c !== undefined) picked.set(result, c.metric);
+  }
+
+  return cards.flatMap((result) => {
+    const metric = picked.get(result);
+    return metric === undefined
+      ? []
+      : [{ sourceId: result.source.id, sourceName: result.source.name, metric }];
+  });
 }

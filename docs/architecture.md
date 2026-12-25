@@ -190,16 +190,19 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   production repo page does not use it yet). Rules live in `src/results/rules.ts` (pure; "now"
   is the model's `generatedAt`, never the clock); the view model holds facts only:
   - _At a glance:_ up to 4 tiles chosen by rule, never by hand, at most one per source, from
-    fresh ranked cards only (not stale, unavailable, checking or not ranked). Each source offers
-    its best metric by priority: position rank (broadest scope first: global, language,
-    registry, topic, category, period; then lowest #; then the larger ranked set), then best
-    percentile, then largest membership count, then best bounded score (`value / max`). Counts
-    and open-ended scores are never highlighted. Ties go to the source name, then id.
+    fresh ranked cards only (not stale, unavailable, checking or not ranked). First one tile per
+    metric kind, in priority order: the best position rank (broadest scope first: global,
+    language, registry, topic, category, period; then lowest #; then the larger ranked set),
+    the best percentile, the largest membership count, the best bounded score (`value / max`);
+    each pick skips sources that already have a tile. Slots left over because a kind has no
+    eligible metric go to the remaining sources' best metrics by the card priority, still one
+    per source. Counts and open-ended scores are never highlighted. Ties go to the source name,
+    then id. Tiles are listed in the order of the cards they link to.
   - _GitHub star rank threshold:_ highlighted only within the top 100,000 overall or the top
     10,000 in a language/topic (any narrower scope): `GITHUB_STAR_RANK_MAX_GLOBAL` and
     `GITHUB_STAR_RANK_MAX_SCOPED`. The card always shows every rank.
-  - _Card order:_ fresh ranked cards (same priority as the tiles, so the tiles are the first
-    cards; cards with nothing highlightable after them; then source name), then stale cards,
+  - _Card order:_ fresh ranked cards by their best metric (same priority as the tiles; cards
+    with nothing highlightable after them; then source name), then stale cards,
     then unavailable, then checking. All not-ranked sources collapse into one line, "Not listed
     in: A, B, C", each name linked to the source, with the checked date (one date if shared,
     else one per source). With nothing ranked, that line follows a short empty-state card.

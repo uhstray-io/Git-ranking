@@ -137,10 +137,12 @@ describe("renderResultsPage", () => {
       }
     });
 
-    it("links each highlight to a card on the page", () => {
-      for (const id of tileOrder(html)) {
+    it("links each highlight to a card on the page, in card order", () => {
+      const tiles = tileOrder(html);
+      for (const id of tiles) {
         expect(html).toContain(`id="source-${id}"`);
       }
+      expect(tiles).toEqual(cardOrder(html).filter((id) => tiles.includes(id)));
     });
 
     it("credits every source on the page under Sources & licenses", () => {
@@ -172,12 +174,27 @@ describe("renderResultsPage", () => {
       "openssf-scorecard",
       "opendigger-openrank",
     ]);
-    expect(tileOrder(html)).toEqual(cardOrder(html).slice(0, 4));
+    // One tile per metric kind, not the four best ranks.
+    expect(tileOrder(html)).toEqual([
+      "github-stars",
+      "packages-ecosystems",
+      "awesome-ecosystems",
+      "openssf-scorecard",
+    ]);
     const tiles = block(html, "highlights", "ul");
     expect(tiles).toContain(
       '<span class="highlight-value"><span class="metric-hash">#</span>22</span><span class="highlight-label">All of GitHub</span><span class="highlight-source">GitHub star rank</span>',
     );
-    expect(tiles).toContain('<span class="highlight-label">2025 · UI Components</span>');
+    expect(tiles).toContain(
+      '<span class="highlight-value">Top 0.01%</span><span class="highlight-label">by downloads · npm</span>',
+    );
+    expect(tiles).toContain(
+      '<span class="highlight-value">87</span><span class="highlight-label">awesome lists</span>',
+    );
+    expect(tiles).toContain(
+      '<span class="highlight-value">7.3<span class="metric-max"> / 10</span></span>',
+    );
+    expect(tiles).not.toContain("EvanLi");
   });
 
   it("popular: keeps the number formats", () => {

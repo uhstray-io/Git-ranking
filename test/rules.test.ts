@@ -144,6 +144,72 @@ describe("selectHighlights", () => {
     expect(tiles(results)).toEqual(["a-rank", "b-pct", "c-lists", "d-score"]);
   });
 
+  it("shows one tile per metric kind before a second tile of any kind", () => {
+    const results = [
+      ranked("r1", [rank(1)]),
+      ranked("r2", [rank(2)]),
+      ranked("r3", [rank(3)]),
+      ranked("pct", [pct(5)]),
+      ranked("lists", [lists(2)]),
+      ranked("score", [bounded(1)]),
+    ];
+    expect(tiles(results)).toEqual(["r1", "pct", "lists", "score"]);
+  });
+
+  it("fills slots of missing kinds with the next-best metrics, one per source", () => {
+    const results = [
+      ranked("r1", [rank(1)]),
+      ranked("r2", [rank(2)]),
+      ranked("r3", [rank(3)]),
+      ranked("r4", [rank(4)]),
+      ranked("lists", [lists(2)]),
+    ];
+    // rank (r1) and membership (lists) by kind, then r2 and r3 fill the two empty slots.
+    expect(tiles(results)).toEqual(["r1", "r2", "r3", "lists"]);
+    expect(tiles([ranked("only", [rank(1), pct(1), lists(1), bounded(1)])])).toEqual(["only"]);
+  });
+
+  it("picks each kind's best from sources without a tile yet", () => {
+    // "a" is the best rank and the best percentile; it takes the rank tile, so the percentile
+    // tile goes to the next-best percentile.
+    const results = [
+      ranked("a", [rank(1), pct(0.01)]),
+      ranked("b", [pct(1)]),
+      ranked("c", [pct(2)]),
+    ];
+    const picked = selectHighlights(results, NOW);
+    expect(picked.map((h) => [h.sourceId, h.metric.kind])).toEqual([
+      ["a", "rank"],
+      ["b", "percentile"],
+      ["c", "percentile"],
+    ]);
+  });
+
+  it("uses a source's best metric of the kind being filled", () => {
+    // "b" loses the rank tile to "a" but has the best percentile; "c" then fills with its rank.
+    const results = [
+      ranked("a", [rank(1)]),
+      ranked("b", [rank(2), pct(0.5)]),
+      ranked("c", [rank(3), pct(9)]),
+    ];
+    const picked = selectHighlights(results, NOW);
+    expect(picked.map((h) => [h.sourceId, h.metric])).toEqual([
+      ["a", rank(1)],
+      ["b", pct(0.5)],
+      ["c", rank(3)],
+    ]);
+  });
+
+  it("breaks ties within a kind by source name", () => {
+    const results = [
+      ranked("z", [pct(1)], { source: { name: "Zed" } }),
+      ranked("y", [rank(1), pct(1)], { source: { name: "Alpha" } }),
+      ranked("x", [pct(1)], { source: { name: "Mid" } }),
+    ];
+    // Alpha takes the rank tile; of the tied percentiles, Mid comes before Zed.
+    expect(tiles(results)).toEqual(["y", "x", "z"]);
+  });
+
   it("never highlights counts or open-ended scores", () => {
     const results = [ranked("a", [count(1_000_000), openScore(5000)]), ranked("b", [lists(1)])];
     expect(tiles(results)).toEqual(["b"]);
@@ -261,7 +327,8 @@ describe("orderResults", () => {
     expect(flat([...results].reverse())).toEqual(flat(results));
   });
 
-  it("puts the highlighted sources first, in tile order", () => {
-    expect(tiles(results)).toEqual(ids(orderResults(results, NOW).ranked).slice(0, 2));
+  it("lists the tiles in the same relative order as their cards", () => {
+    const cards = ids(orderResults(results, NOW).ranked);
+    expect(tiles(results)).toEqual(cards.filter((id) => tiles(results).includes(id)));
   });
 });

@@ -99,7 +99,7 @@ deliberately.
 | `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)          |
 | `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`          |
 | `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `router`, types |
-| `src/results/`             | Results-page view model and renderer (design draft)   | `github`, `pages`, types  |
+| `src/results/`             | Results-page model, pure display rules, renderer      | `github`, `pages`, types  |
 | `src/preview/`             | Dev-only previews and SAMPLE fixtures                 | `results`, `pages`        |
 | `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above          |
 
@@ -186,6 +186,38 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   replaces Cron Triggers on Workers Paid, which the survey found would be needed to parse the
   larger lists within Workers CPU limits. Still open: which storage (KV, D1 or R2), and each
   source's schedule and processing (see open decisions 2 and 3).
+- **Results page design** (the draft in `src/results/`, viewable at the dev-only previews; the
+  production repo page does not use it yet). Rules live in `src/results/rules.ts` (pure; "now"
+  is the model's `generatedAt`, never the clock); the view model holds facts only:
+  - _At a glance:_ up to 4 tiles chosen by rule, never by hand, at most one per source, from
+    fresh ranked cards only (not stale, unavailable, checking or not ranked). Each source offers
+    its best metric by priority: position rank (broadest scope first: global, language,
+    registry, topic, category, period; then lowest #; then the larger ranked set), then best
+    percentile, then largest membership count, then best bounded score (`value / max`). Counts
+    and open-ended scores are never highlighted. Ties go to the source name, then id.
+  - _GitHub star rank threshold:_ highlighted only within the top 100,000 overall or the top
+    10,000 in a language/topic (any narrower scope): `GITHUB_STAR_RANK_MAX_GLOBAL` and
+    `GITHUB_STAR_RANK_MAX_SCOPED`. The card always shows every rank.
+  - _Card order:_ fresh ranked cards (same priority as the tiles, so the tiles are the first
+    cards; cards with nothing highlightable after them; then source name), then stale cards,
+    then unavailable, then checking. All not-ranked sources collapse into one line, "Not listed
+    in: A, B, C", each name linked to the source, with the checked date (one date if shared,
+    else one per source). With nothing ranked, that line follows a short empty-state card.
+  - _Number formats:_ `#22` positions, "Top 0.01%" percentiles, `7.3 / 10` plus a bar for
+    bounded scores, plain numbers for open-ended scores (with a "score, not a position" note),
+    memberships as a count plus the largest lists.
+  - _Stale:_ a ranked card is stale when `now - asOf > 2 × cadence`, with the cadence a
+    duration per source (`{ every, unit }`; a month counts as 30 days, a year as 365). Exactly
+    2× is not stale; no cadence is never stale. The copy is derived: "Usually updates weekly;
+    last data is 52 days old."
+  - _Attribution:_ every card keeps its credit line, and a "Sources & licenses" section at the
+    bottom lists every source on the page (name and link, what it provides, license with link,
+    attribution). The GitHub-derived rank reads "Computed by Git Ranking from GitHub API data"
+    with a link to GitHub's Terms of Service, never presented as a data license. A source with
+    no license found says "License not stated" and is still credited ("Data from <name>").
+  - _Mobile:_ in the two-column grids (tiles, metrics) an odd last item spans both columns;
+    cards use tighter padding and gaps below 30rem. No collapsible sections.
+  - The header "Preview" badge and the footer "Rankings are coming soon" copy stay.
 
 ## Open decisions
 
@@ -204,10 +236,9 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
    Astro or React for pages). Also the JSON API's shape and versioning. The homepage and shared
    layout are server-rendered strings in `src/pages.ts`; design tokens (colors, type, spacing as
    CSS custom properties, light and dark) and reusable components (`.card`, `.badge`, `.tag`,
-   `.button`, `.field-*`) live in `public/styles.css`. How ranking results are displayed is still
-   open: a draft view model and renderer (`src/results/`) can be viewed with sample data at the
-   dev-only `/__preview` routes (README "Design previews"); the production repo page does not
-   use it yet.
+   `.button`, `.field-*`) live in `public/styles.css`. The results-page design is decided (above,
+   "Results page design") and can be viewed with sample data at the dev-only `/__preview` routes
+   (README "Design previews"); still open: wiring it into the production repo page.
 6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
    `/<owner>/<repo>` instead of 404.
 7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow

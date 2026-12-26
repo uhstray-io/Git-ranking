@@ -276,9 +276,24 @@ describe("renderResultsPage", () => {
 
   it("none: a compact empty state, one not-listed line and no highlights", () => {
     const html = renderResultsPage(variant("none"));
-    expect(html).toContain('<div class="card empty-state">');
-    expect(html).toContain("sample-org/new-project isn’t ranked by any source yet.");
-    expect(html).toContain("None of the 6 sources checked list it.");
+    const empty = block(html, "card empty-state", "div");
+    expect(empty).toContain("empty-state-not-ranked");
+    expect(empty).toContain(
+      '<p class="empty-state-title">Sorry, this repository has not been ranked yet.</p>',
+    );
+    expect(empty).toContain(
+      'We checked 6 ranking sources: awesome.ecosyste.ms (checked <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time>), best-of-lists (checked',
+    );
+    expect(empty).toContain(
+      "Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.",
+    );
+    expect(empty).toContain(
+      "We haven’t confirmed that github.com/sample-org/new-project exists; check the spelling if you expected a page.",
+    );
+    expect(empty).toContain(
+      '<a href="https://github.com/sample-org/new-project">View sample-org/new-project on GitHub</a>',
+    );
+    expect(html).not.toContain("isn’t ranked by any source yet.");
     expect(html).toContain("Sources checked</h2>");
     expect(html).not.toContain('class="highlights"');
     expect(cardOrder(html)).toEqual([]);
@@ -429,6 +444,68 @@ describe("renderResultsPage", () => {
     expect(credits).toContain(`<dt>Attribution</dt><dd>${escaped}</dd>`);
     expect(credits).toContain(`<dt>Terms</dt><dd>${escaped}. Not a data license`);
     expect(credits).toContain(`<dt>Attribution</dt><dd>Data from ${escaped}</dd>`);
+  });
+
+  describe("when no source ranks the repo", () => {
+    const base = variant("none");
+    const [first, second] = base.results;
+    if (first?.status !== "unranked" || second?.status !== "unranked") {
+      throw new Error("expected unranked results");
+    }
+
+    it("lists one source in the singular, and a source without a check date by name", () => {
+      const html = renderResultsPage({
+        ...base,
+        results: [{ source: first.source, measured: first.measured, status: "unranked" }],
+      });
+      expect(html).toContain(
+        "We checked 1 ranking source: EvanLi/Github-Ranking. Most rankings cover only",
+      );
+    });
+
+    it("drops the unconfirmed line once GitHub has confirmed the repo exists", () => {
+      const html = renderResultsPage({ ...base, repo: { ...base.repo, verified: true } });
+      expect(html).toContain("Sorry, this repository has not been ranked yet.");
+      expect(html).not.toContain("We haven’t confirmed");
+    });
+
+    it("escapes source names in the checked line", () => {
+      const html = renderResultsPage({
+        ...base,
+        results: [{ ...first, source: { ...first.source, name: "<b>x</b>" } }],
+      });
+      expect(html).toContain("We checked 1 ranking source: &lt;b&gt;x&lt;/b&gt; (checked");
+      expect(html).not.toContain("<b>x</b>");
+    });
+
+    it("never says not ranked when a source could not answer", () => {
+      const html = renderResultsPage({
+        ...base,
+        results: [
+          first,
+          { source: second.source, measured: second.measured, status: "error", message: "Down." },
+        ],
+      });
+      expect(html).not.toContain("Sorry, this repository has not been ranked yet.");
+      expect(html).toContain("sample-org/new-project couldn’t be checked right now.");
+      expect(html).toContain(
+        "Not every source could be checked right now, so this is not a final answer yet.",
+      );
+    });
+  });
+
+  it("adds a canonical link and noindex only when asked, never canonical on samples", () => {
+    const real = { ...variant("small"), sample: false };
+    const canonical = renderResultsPage(real, { canonicalUrl: "https://example.test/a/B" });
+    expect(canonical).toContain('<link rel="canonical" href="https://example.test/a/B">');
+    expect(canonical).not.toContain("noindex");
+    const hidden = renderResultsPage(real, { noindex: true });
+    expect(hidden).toContain('<meta name="robots" content="noindex">');
+    expect(hidden).not.toContain("canonical");
+    const sample = renderResultsPage(variant("small"), {
+      canonicalUrl: "https://example.test/a/b",
+    });
+    expect(sample).not.toContain("canonical");
   });
 
   it("does not link non-http(s) URLs from source data", () => {

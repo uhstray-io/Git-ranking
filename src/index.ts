@@ -2,30 +2,40 @@
  * Worker entry point. With `assets.run_worker_first` (wrangler.jsonc) every request lands here
  * first: the www -> apex redirect and the security headers apply to all paths, and files in
  * ./public are served through the ASSETS binding only when no route matched.
+ *
+ * Repo pages (docs/plans/every-repo-page.md, Phase 1): served from the edge page cache when
+ * possible (src/page-cache.ts); otherwise every source is asked under one page deadline, the
+ * outcome is classified (src/outcome.ts) and the page is stored with the outcome's TTL.
+ *
+ * Export only functions, types and the default handler from this module: workerd treats every
+ * named export of the entry module as an entrypoint and refuses to start on a constant.
  */
-import { githubUrl } from "./github";
+import { githubUrl, type RepoRef } from "./github";
+import { canonicalRepo, classify, policyFor, type ServePolicy } from "./outcome";
+import { pageCacheKey, readPage, writePage, type CachedPage } from "./page-cache";
 import { lookupErrorMessage, renderHome, renderNotFound } from "./pages";
 import { PREVIEW_VARIANTS } from "./preview/fixtures";
 import { renderPreviewIndex, renderPreviewResults } from "./preview/pages";
-import { lookupAll, rankingSources } from "./rankings/registry";
+import { lookupAll, PAGE_DEADLINE_MS, rankingSources } from "./rankings/registry";
 import type { RankingSource, ResponseCache } from "./rankings/types";
 import { buildResultsPage } from "./results/build";
 import { renderResultsPage } from "./results/render";
 import { matchRoute, previewRoutesEnabled, wwwRedirectTarget } from "./router";
 import { withSecurityHeaders } from "./security";
 
+const HTML_TYPE = "text/html; charset=utf-8";
+const JSON_TYPE = "application/json; charset=utf-8";
+
 function html(body: string, status = 200): Response {
-  return new Response(body, {
-    status,
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
+  return new Response(body, { status, headers: { "content-type": HTML_TYPE } });
+}
+
+function jsonText(data: unknown): string {
+  return JSON.stringify(data, null, 2);
 }
 
 function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data, null, 2), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
+  return new Response(jsonText(data), { status, headers: { "content-type": JSON_TYPE } });
 }
 
 function redirect(location: URL, status: 301 | 302 = 302): Response {
@@ -38,12 +48,38 @@ function wantsJson(request: Request): boolean {
   return accept.includes("application/json") && !accept.includes("text/html");
 }
 
+/** Set a policy's browser `Cache-Control` and, for non-indexable pages, `X-Robots-Tag`. */
+function applyPolicy(response: Response, policy: ServePolicy, noindex = false): Response {
+  response.headers.set("cache-control", policy.cacheControl);
+  if (!policy.indexable || noindex) response.headers.set("x-robots-tag", "noindex");
+  return response;
+}
+
+/** Resolves after `ms`, unless `signal` aborts first (then it never resolves). */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return;
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+    });
+  });
+}
+
 /** What the repo route depends on. Injectable so tests never touch the network or the cache. */
 export interface Dependencies {
   readonly sources: readonly RankingSource[];
   readonly fetch: typeof fetch;
+  /** Edge cache for upstream answers and rendered pages (`caches.default` in production). */
   readonly cache: ResponseCache;
   readonly now: () => Date;
+  /** The page-deadline timer (tests pass one that fires at once, or never). */
+  readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  /**
+   * Runs work after the response is sent (`ctx.waitUntil`). Without it, the page-cache write
+   * is awaited before responding.
+   */
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 /** Production dependencies: the registered sources, the global fetch and `caches.default`. */
@@ -53,6 +89,7 @@ function defaultDependencies(): Dependencies {
     fetch: fetch.bind(globalThis),
     cache: caches.default,
     now: () => new Date(),
+    sleep,
   };
 }
 
@@ -83,17 +120,8 @@ async function route(request: Request, env: Env, deps: Dependencies): Promise<Re
             }),
             400,
           );
-    case "repo": {
-      const outcomes = await lookupAll(match.repo, deps.sources, {
-        env,
-        fetch: deps.fetch,
-        cache: deps.cache,
-        now: deps.now,
-      });
-      return wantsJson(request)
-        ? json({ repo: { ...match.repo, githubUrl: githubUrl(match.repo) }, rankings: outcomes })
-        : html(renderResultsPage(buildResultsPage(match.repo, outcomes, deps.now().toISOString())));
-    }
+    case "repo":
+      return repoPage(request, env, deps, match.repo);
     case "preview-index":
       return html(renderPreviewIndex(PREVIEW_VARIANTS));
     case "preview-results": {
@@ -105,16 +133,107 @@ async function route(request: Request, env: Env, deps: Dependencies): Promise<Re
   }
 }
 
+/**
+ * A repo page: from the page cache, or freshly built and then stored for its outcome's TTL.
+ * HTML and JSON are separate entries; the query string never matters.
+ */
+async function repoPage(
+  request: Request,
+  env: Env,
+  deps: Dependencies,
+  repo: RepoRef,
+): Promise<Response> {
+  const representation = wantsJson(request) ? "json" : "html";
+  const key = pageCacheKey(env.PUBLIC_ORIGIN, repo, representation);
+  const cached = await readPage(deps.cache, key);
+  if (cached !== undefined) return servePage(cached, representation === "json", "hit");
+
+  const page = await buildRepoPage(env, deps, repo, representation === "json");
+  const store = writePage(deps.cache, key, page, policyFor(page).edgeTtl);
+  if (deps.waitUntil === undefined) await store;
+  else deps.waitUntil(store);
+  return servePage(page, representation === "json", "miss");
+}
+
+/** Ask every source under the page deadline, then render HTML or JSON for the outcome. */
+async function buildRepoPage(
+  env: Env,
+  deps: Dependencies,
+  repo: RepoRef,
+  asJson: boolean,
+): Promise<CachedPage> {
+  // Aborting the timer once every source has answered stops the deadline from firing.
+  const timer = new AbortController();
+  const outcomes = await lookupAll(
+    repo,
+    deps.sources,
+    { env, fetch: deps.fetch, cache: deps.cache, now: deps.now },
+    { deadline: deps.sleep(PAGE_DEADLINE_MS, timer.signal) },
+  ).finally(() => {
+    timer.abort();
+  });
+  const classification = classify(outcomes);
+  const policy = policyFor(classification);
+  if (asJson) {
+    return {
+      ...classification,
+      status: policy.status,
+      contentType: JSON_TYPE,
+      body: jsonText({
+        outcome: classification.outcome,
+        repo: { ...repo, githubUrl: githubUrl(repo) },
+        rankings: outcomes,
+      }),
+    };
+  }
+  const canonical = classification.outcome === "ranked" ? canonicalRepo(repo, outcomes) : undefined;
+  const model = buildResultsPage(repo, outcomes, deps.now().toISOString());
+  return {
+    ...classification,
+    status: policy.status,
+    contentType: HTML_TYPE,
+    body: renderResultsPage(model, {
+      noindex: !policy.indexable,
+      ...(canonical === undefined
+        ? {}
+        : {
+            canonicalUrl: new URL(`/${canonical.owner}/${canonical.repo}`, env.PUBLIC_ORIGIN).href,
+          }),
+    }),
+  };
+}
+
+/**
+ * The response for a page, fresh or cached alike: its status and body, the outcome's browser
+ * caching and robots headers (JSON is never indexed), `Vary: Accept` because HTML and JSON
+ * share the URL, and whether it came from the page cache.
+ */
+function servePage(page: CachedPage, asJson: boolean, cacheStatus: "hit" | "miss"): Response {
+  const response = new Response(page.body, {
+    status: page.status,
+    headers: {
+      "content-type": page.contentType,
+      vary: "accept",
+      "x-gitranking-cache": cacheStatus,
+    },
+  });
+  return applyPolicy(response, policyFor(page), asJson);
+}
+
 /** Not a page: serve the static file at this path if there is one (e.g. /styles.css), else 404. */
 async function notFound(request: Request, env: Env): Promise<Response> {
   const asset = await env.ASSETS.fetch(request);
   if (asset.status !== 404) return asset;
-  return wantsJson(request) ? json({ error: "not_found" }, 404) : html(renderNotFound(), 404);
+  const policy = policyFor({ outcome: "not-found", complete: true });
+  return applyPolicy(
+    wantsJson(request) ? json({ error: "not_found" }, 404) : html(renderNotFound(), 404),
+    policy,
+  );
 }
 
 /**
  * Handle one request. `deps` is injectable (any part of it) so tests can exercise the ranking
- * flow with stub sources, a stubbed network, a fake cache and a fixed clock.
+ * flow with stub sources, a stubbed network, a fake cache, a fixed clock and a fake timer.
  */
 export async function handleRequest(
   request: Request,
@@ -128,7 +247,11 @@ export async function handleRequest(
 }
 
 export default {
-  fetch(request, env) {
-    return handleRequest(request, env);
+  fetch(request, env, ctx) {
+    return handleRequest(request, env, {
+      waitUntil: (promise) => {
+        ctx.waitUntil(promise);
+      },
+    });
   },
 } satisfies ExportedHandler<Env>;

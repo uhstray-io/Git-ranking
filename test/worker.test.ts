@@ -1,5 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import * as entry from "../src/index";
 import { handleRequest } from "../src/index";
 import type { RankingSource } from "../src/rankings/types";
 import { fixedClock, MemoryCache, noFetch } from "./support";
@@ -12,6 +13,14 @@ function get(path: string, init?: RequestInit): Promise<Response> {
 }
 
 describe("worker", () => {
+  it("exports only functions besides the default handler (workerd rejects other exports)", () => {
+    // workerd treats each named export of the entry module as an entrypoint and fails to
+    // start on anything else, e.g. an exported constant; the test pool does not catch that.
+    for (const [name, value] of Object.entries(entry)) {
+      if (name !== "default") expect(typeof value, name).toBe("function");
+    }
+  });
+
   describe("homepage", () => {
     it("serves the homepage at /", async () => {
       const res = await get("/");
@@ -176,6 +185,7 @@ describe("worker", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(await res.json()).toEqual({
+      outcome: "unavailable",
       repo: {
         owner: "octocat",
         repo: "hello-world",
@@ -190,7 +200,9 @@ describe("worker", () => {
     async (path) => {
       const res = await get(path);
       expect(res.status).toBe(404);
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
       const body = await res.text();
+      expect(body).toContain('<meta name="robots" content="noindex">');
       expect(body).toContain("<h1>Not found</h1>");
       expect(body).toContain('<header class="site-header">');
       expect(body).toContain('action="/lookup"');

@@ -33,6 +33,11 @@ export interface ResultsPageModel {
 
 /** Repository header. Everything except owner/repo is optional (it needs a GitHub lookup). */
 export interface RepoSummary extends RepoRef {
+  /**
+   * True once GitHub has confirmed the repository exists (Phase 2). Until then a page where no
+   * source ranks it says so: "We haven’t confirmed that github.com/<owner>/<repo> exists".
+   */
+  readonly verified?: boolean;
   readonly description?: string;
   readonly language?: string;
   readonly stars?: number;

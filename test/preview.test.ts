@@ -135,7 +135,7 @@ describe("preview routes", () => {
       expect(body).toBe(off);
       expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
       expect(body).not.toContain("Sample data");
-      expect(body).not.toContain("noindex");
+      expect(body).not.toContain("sample-banner");
     });
   });
 });

@@ -78,8 +78,20 @@ describe("repo page with Rising Repos", () => {
     expect(res.status).toBe(200);
     const body = await res.text();
     expectSafeHtml(body);
-    expect(body).toContain("octocat/hello-world isn’t ranked by any source yet.");
-    expect(body).toContain("The only source checked doesn’t list it.");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect(body).toContain('<meta name="robots" content="noindex">');
+    expect(body).toContain(
+      '<p class="empty-state-title">Sorry, this repository has not been ranked yet.</p>',
+    );
+    expect(body).toContain(
+      'We checked 1 ranking source: Rising Repos (checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>).',
+    );
+    expect(body).toContain(
+      "We haven’t confirmed that github.com/octocat/hello-world exists; check the spelling if you expected a page.",
+    );
+    expect(body).toContain(
+      '<a href="https://github.com/octocat/hello-world">View octocat/hello-world on GitHub</a>',
+    );
     expect(body).toMatch(
       /Not listed in:<\/span> <a href="https:\/\/risingrepos.com\/">Rising Repos<\/a>/,
     );
@@ -92,6 +104,11 @@ describe("repo page with Rising Repos", () => {
     const body = await (await page("/PALLETS/Flask", { fetch })).text();
     expect(calls[0]?.url).toBe("https://risingrepos.com/api/repo/pallets/flask?format=json");
     expect(body).toContain('<span class="repo-owner">PALLETS/</span>Flask</h1>');
+    // Canonical: the spelling Rising Repos lists (decision D4), on PUBLIC_ORIGIN.
+    expect(body).toContain(
+      `<link rel="canonical" href="${new URL("/pallets/flask", env.PUBLIC_ORIGIN).href}">`,
+    );
+    expect(body).not.toContain("noindex");
     expect(body).toContain('href="https://risingrepos.com/api/go/pallets/flask"');
     expect(body).toContain('<span class="metric-hash">#</span>179');
   });
@@ -126,14 +143,18 @@ describe("repo page with Rising Repos", () => {
     expect(body).not.toContain("Other sources on this page are unaffected.");
   });
 
-  it("answers within the timeout when upstream hangs", async () => {
-    const started = Date.now();
-    const res = await page("/pallets/flask", { fetch: hangingFetch() });
+  it("renders at the page deadline when upstream hangs", async () => {
+    // The deadline timer fires at once (stubbed), so the test does not wait in real time.
+    const res = await page("/pallets/flask", {
+      fetch: hangingFetch(),
+      sleep: () => Promise.resolve(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.text();
     expect(body).toContain("Rising Repos did not answer in time.");
-    // The registered source waits 3 s; allow some slack.
-    expect(Date.now() - started).toBeLessThan(6000);
-  }, 10_000);
+    expect(body).toContain("pallets/flask couldn’t be checked right now.");
+  });
 
   it("escapes an upstream answer it cannot trust", async () => {
     const evil = JSON.stringify({

@@ -10,6 +10,7 @@
  */
 import { githubUrl } from "../github";
 import { escapeHtml } from "../html";
+import { classify } from "../outcome";
 import { layout, SITE_NAME } from "../pages";
 import type {
   CardResult,
@@ -455,31 +456,66 @@ function renderNotListed(unranked: readonly UnrankedResult[], now: string): stri
 </article></li>`;
 }
 
-/** Why nothing is ranked: no sources, sources that could not answer, or none list the repo. */
-function emptyStateText(ordered: OrderedResults, total: number): string {
-  if (total === 0) return "No ranking sources were checked.";
-  const usual =
-    "That is normal for smaller or newer projects: most rankings only cover the top few hundred or thousand repositories.";
-  if (ordered.unranked.length === 0) {
-    return total === 1
-      ? "The only source could not be checked right now, so this says nothing about the repository yet."
-      : "None of the sources could be checked right now, so this says nothing about the repository yet.";
-  }
-  if (total === 1) return `The only source checked doesn’t list it. ${usual}`;
-  return `None of the ${integer.format(total)} sources checked list it. ${usual}`;
+/** The headline of a page where every source answered and none ranks the repo (decision D1). */
+export const NOT_RANKED_HEADLINE = "Sorry, this repository has not been ranked yet.";
+
+/** "Rising Repos (checked Dec 26, 2026)", or the bare name when the check time is unknown. */
+function checkedSource(result: UnrankedResult): string {
+  const name = escapeHtml(result.source.name);
+  return result.freshness === undefined
+    ? name
+    : `${name} (checked ${timeElement(result.freshness.asOf)})`;
+}
+
+/**
+ * Every source answered and none lists the repo: the "Sorry" headline, the sources checked
+ * with dates, why that is normal, and a link to the repo on GitHub. Until GitHub confirms the
+ * repo exists (`verified`), it says so instead of implying a typo is a real repository (D2).
+ */
+function renderNotRanked(model: ResultsPageModel, unranked: readonly UnrankedResult[]): string {
+  const fullName = `${model.repo.owner}/${model.repo.repo}`;
+  const count = unranked.length;
+  const sources = `${integer.format(count)} ranking ${count === 1 ? "source" : "sources"}`;
+  const unconfirmed =
+    model.repo.verified === true
+      ? ""
+      : `\n<p class="empty-state-unconfirmed">We haven’t confirmed that github.com/${escapeHtml(fullName)} exists; check the spelling if you expected a page.</p>`;
+  return `<div class="card empty-state empty-state-not-ranked">
+<p class="empty-state-title">${NOT_RANKED_HEADLINE}</p>
+<p class="empty-state-checked">We checked ${sources}: ${unranked.map(checkedSource).join(", ")}. Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.</p>${unconfirmed}
+<p class="empty-state-github">${externalLink(githubUrl(model.repo), `View ${fullName} on GitHub`)}</p>
+</div>\n`;
+}
+
+/** Nothing ranks the repo but not every source answered: never say "not ranked" then (B″). */
+function renderUnavailable(model: ResultsPageModel, ordered: OrderedResults): string {
+  const fullName = `${model.repo.owner}/${model.repo.repo}`;
+  const total = model.results.length;
+  const text =
+    total === 0
+      ? "No ranking sources were checked."
+      : ordered.unranked.length > 0
+        ? "Not every source could be checked right now, so this is not a final answer yet."
+        : total === 1
+          ? "The only source could not be checked right now, so this says nothing about the repository yet."
+          : "None of the sources could be checked right now, so this says nothing about the repository yet.";
+  return `<div class="card empty-state empty-state-unavailable">
+<p class="empty-state-title">${escapeHtml(fullName)} couldn’t be checked right now.</p>
+<p>${text}</p>
+</div>\n`;
 }
 
 function renderResults(model: ResultsPageModel, ordered: OrderedResults): string {
   const now = model.generatedAt;
-  const fullName = `${model.repo.owner}/${model.repo.repo}`;
   const anyRanked = ordered.ranked.length + ordered.stale.length > 0;
   const total = model.results.length;
-  const empty = anyRanked
-    ? ""
-    : `<div class="card empty-state">
-<p class="empty-state-title">${escapeHtml(fullName)} ${total > 0 && ordered.unranked.length === 0 ? "couldn’t be checked right now." : "isn’t ranked by any source yet."}</p>
-<p>${emptyStateText(ordered, total)}</p>
-</div>\n`;
+  const { outcome } = classify(model.results);
+  const empty =
+    outcome === "ranked"
+      ? ""
+      : outcome === "unavailable"
+        ? renderUnavailable(model, ordered)
+        : renderNotRanked(model, ordered.unranked);
   const cards = [...ordered.ranked, ...ordered.stale, ...ordered.other].map((r) =>
     renderCard(r, now, total > 1),
   );
@@ -495,8 +531,19 @@ ${empty}${list}
 </section>`;
 }
 
+/** Page-level options the live repo page sets from its outcome (src/outcome.ts). */
+export interface ResultsPageOptions {
+  /** Absolute canonical URL (ranked pages). */
+  readonly canonicalUrl?: string;
+  /** Ask search engines not to index the page. Sample pages are never indexable. */
+  readonly noindex?: boolean;
+}
+
 /** Full results page for one repository. Pure: "now" is the model's `generatedAt`. */
-export function renderResultsPage(model: ResultsPageModel): string {
+export function renderResultsPage(
+  model: ResultsPageModel,
+  { canonicalUrl, noindex = false }: ResultsPageOptions = {},
+): string {
   const fullName = `${model.repo.owner}/${model.repo.repo}`;
   const banner = model.sample ? `${renderSampleBanner()}\n` : "";
   const ordered = orderResults(model.results, model.generatedAt);
@@ -505,7 +552,8 @@ export function renderResultsPage(model: ResultsPageModel): string {
     {
       title: `${model.sample ? "Sample · " : ""}${fullName} · ${SITE_NAME}`,
       description: `Where ${fullName} ranks across the web.`,
-      noindex: model.sample,
+      noindex: model.sample || noindex,
+      ...(canonicalUrl === undefined || model.sample ? {} : { canonicalUrl }),
     },
     `${banner}${renderRepoHead(model.repo)}
 ${renderSummary(model)}

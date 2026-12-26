@@ -20,16 +20,20 @@ const LOGO_SVG = `<svg class="brand-mark" viewBox="0 0 24 24" width="28" height=
 export interface LayoutOptions {
   readonly title: string;
   readonly description?: string;
-  /** Ask search engines not to index the page (dev-only previews). */
+  /** Ask search engines not to index the page (previews, not-ranked and 404 pages). */
   readonly noindex?: boolean;
+  /** Absolute URL for `<link rel="canonical">` (ranked repo pages). */
+  readonly canonicalUrl?: string;
 }
 
 /** Shared page shell: head, header, `<main>` around `body` (trusted HTML), footer. */
 export function layout(
-  { title, description = TAGLINE, noindex = false }: LayoutOptions,
+  { title, description = TAGLINE, noindex = false, canonicalUrl }: LayoutOptions,
   body: string,
 ): string {
   const robots = noindex ? `\n<meta name="robots" content="noindex">` : "";
+  const canonical =
+    canonicalUrl === undefined ? "" : `\n<link rel="canonical" href="${escapeHtml(canonicalUrl)}">`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -41,7 +45,7 @@ export function layout(
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7fb">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0f14">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/styles.css">${canonical}
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -189,7 +193,7 @@ export function lookupErrorMessage(query: string): string {
 
 export function renderNotFound(): string {
   return layout(
-    { title: `Not found · ${SITE_NAME}` },
+    { title: `Not found · ${SITE_NAME}`, noindex: true },
     `<section class="page-head">
 <p class="eyebrow">404</p>
 <h1>Not found</h1>

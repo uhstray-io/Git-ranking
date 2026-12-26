@@ -1,10 +1,13 @@
-import { parseRepoInput, parseRepoPath, type RepoRef } from "./github";
+import { parseDeepRepoPath, parseRepoInput, parseRepoPath, type RepoRef } from "./github";
 
 /** Path of the homepage lookup form's target (a GET form, so it works without JavaScript). */
 export const LOOKUP_PATH = "/lookup";
 
 /** Query parameter the lookup form submits. */
 export const LOOKUP_PARAM = "q";
+
+/** Served by the Worker (src/seo.ts), not from public/, so it can follow PUBLIC_ORIGIN. */
+export const ROBOTS_PATH = "/robots.txt";
 
 /**
  * Dev-only design previews (sample data), matched only when `previewRoutes` is on. GitHub owner
@@ -20,6 +23,9 @@ const PREVIEW_RESULTS_PATTERN = /^\/__preview\/results\/([a-z0-9-]+)\/?$/;
 export type Route =
   | { readonly kind: "home" }
   | { readonly kind: "repo"; readonly repo: RepoRef }
+  /** A deeper GitHub path (`/<owner>/<repo>/issues`, `/tree/main/...`): 301 to `repo`'s page. */
+  | { readonly kind: "repo-redirect"; readonly repo: RepoRef }
+  | { readonly kind: "robots" }
   /** `repo` is `null` when `query` is not a recognizable GitHub repository. */
   | { readonly kind: "lookup"; readonly query: string; readonly repo: RepoRef | null }
   /** Dev-only: the list of design previews. */
@@ -53,6 +59,8 @@ export function matchRoute(url: URL, { previewRoutes = false }: RouteOptions = {
     if (preview?.[1] !== undefined) return { kind: "preview-results", variant: preview[1] };
   }
 
+  if (url.pathname === ROBOTS_PATH) return { kind: "robots" };
+
   if (url.pathname === LOOKUP_PATH) {
     const query = url.searchParams.get(LOOKUP_PARAM) ?? "";
     return { kind: "lookup", query, repo: parseRepoInput(query) };
@@ -60,6 +68,11 @@ export function matchRoute(url: URL, { previewRoutes = false }: RouteOptions = {
 
   const repo = parseRepoPath(url.pathname);
   if (repo) return { kind: "repo", repo };
+
+  // Static assets are single-segment paths with a file extension, and owner names cannot
+  // contain ".", so this never takes a file; nor /lookup or /__preview (one segment / "_").
+  const deep = parseDeepRepoPath(url.pathname);
+  if (deep) return { kind: "repo-redirect", repo: deep };
 
   return { kind: "not-found" };
 }

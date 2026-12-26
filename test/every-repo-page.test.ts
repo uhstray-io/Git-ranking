@@ -5,7 +5,7 @@
  * deadline with a hanging source (fake timers, no real waiting); deep-path 301s; robots.txt.
  * Sources are stubs and the network is never used.
  */
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Dependencies, handleRequest } from "../src/index";
 import { pageCacheKey } from "../src/page-cache";
@@ -384,5 +384,86 @@ describe("page deadline", () => {
       },
     });
     expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe("deeper GitHub paths", () => {
+  it.each([
+    ["/octocat/hello-world/issues", "/octocat/hello-world"],
+    ["/octocat/hello-world/issues/12?q=is%3Aopen", "/octocat/hello-world"],
+    ["/OctoCat/Hello-World/tree/main/docs/a.md", "/OctoCat/Hello-World"],
+    ["/octocat/hello-world.git/info/refs", "/octocat/hello-world"],
+    ["/lookup/tool/pulls", "/lookup/tool"],
+  ])("301 %s to %s without asking any source", async (path, target) => {
+    const spy = unranked();
+    const res = await get(path, deps([spy]));
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}${target}`);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("x-robots-tag")).toBeNull();
+    expect(res.headers.get("strict-transport-security")).toBe("max-age=86400");
+    expect(spy.calls).toEqual([]);
+  });
+
+  it("redirects through the default export too, and HEAD gets the same 301", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await exports.default.fetch(
+        new Request(`${ORIGIN}/octocat/hello-world/issues`, { method, redirect: "manual" }),
+      );
+      expect(res.status).toBe(301);
+      expect(res.headers.get("location")).toBe(`${ORIGIN}/octocat/hello-world`);
+    }
+  });
+
+  it("leaves static files, /lookup and /__preview alone", async () => {
+    const css = await exports.default.fetch(new Request(`${ORIGIN}/styles.css`));
+    expect(css.status).toBe(200);
+    expect(css.headers.get("content-type")).toMatch(/^text\/css/);
+    const lookup = await get("/lookup?q=octocat/hello-world/issues", deps([]));
+    expect(lookup.status).toBe(302);
+    expect(lookup.headers.get("location")).toBe(`${ORIGIN}/octocat/hello-world`);
+    const off = await get("/__preview/results/popular", deps([]));
+    expect(off.status).toBe(404);
+    const on = await handleRequest(
+      new Request(`${ORIGIN}/__preview/results/popular`),
+      { ...env, PREVIEW_ROUTES: "true" } as unknown as Env,
+      deps([]),
+    );
+    expect(on.status).toBe(200);
+  });
+});
+
+describe("robots.txt", () => {
+  it("is served by the Worker as plain text, blocking only /lookup and /__preview", async () => {
+    const res = await exports.default.fetch(new Request(`${ORIGIN}/robots.txt`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await res.text()).toBe(
+      "User-agent: *\nDisallow: /lookup$\nDisallow: /lookup?\nDisallow: /__preview\nAllow: /\n",
+    );
+  });
+
+  it("never blocks repo pages, so crawlers can see their noindex", async () => {
+    const body = await (await exports.default.fetch(new Request(`${ORIGIN}/robots.txt`))).text();
+    const disallowed = body
+      .split("\n")
+      .filter((l) => l.startsWith("Disallow:"))
+      .map((l) => l.slice("Disallow:".length).trim());
+    for (const rule of disallowed) {
+      expect(rule).not.toBe("/");
+      expect(rule).not.toBe("");
+      // No bare prefix that a valid owner name could start with.
+      expect(rule === "/__preview" || rule.endsWith("$") || rule.endsWith("?"), rule).toBe(true);
+    }
+  });
+
+  it("answers HEAD without a body", async () => {
+    const res = await exports.default.fetch(
+      new Request(`${ORIGIN}/robots.txt`, { method: "HEAD" }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
   });
 });

@@ -58,6 +58,21 @@ export function parseRepoPath(pathname: string): RepoRef | null {
 }
 
 /**
+ * Parse a deeper GitHub path, `/<owner>/<repo>/<more>...` (issues, pull requests, files,
+ * `tree/main/src`, ...), to the repository it belongs to. Only the owner and repo segments are
+ * validated; whatever follows is ignored, because the caller redirects to the repo page.
+ * Returns `null` when nothing follows the repo (that is `parseRepoPath`'s job: `/<o>/<r>` and
+ * `/<o>/<r>/`) and for an invalid owner or repo.
+ */
+export function parseDeepRepoPath(pathname: string): RepoRef | null {
+  const segments = pathname.split("/");
+  // ["", owner, repo, more...]. A single trailing slash ("/o/r/") is the repo page itself.
+  if (segments[0] !== "" || segments.length < 4) return null;
+  if (segments.length === 4 && segments[3] === "") return null;
+  return toRepoRef(segments[1] ?? "", segments[2] ?? "");
+}
+
+/**
  * Case-insensitive key of a repository: `lower(owner) + "/" + lower(repo)`. GitHub names are
  * ASCII and case-insensitive, so two refs with the same key name the same repository.
  */

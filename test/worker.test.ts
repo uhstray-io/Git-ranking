@@ -195,7 +195,7 @@ describe("worker", () => {
     });
   });
 
-  it.each(["/octocat", "/octocat/hello-world/issues", "/-bad/repo", "/octocat/hello%20world"])(
+  it.each(["/octocat", "/-bad/repo", "/octocat/hello%20world", "/-bad/repo/issues"])(
     "returns 404 for %j",
     async (path) => {
       const res = await get(path);
@@ -303,6 +303,8 @@ describe("worker", () => {
       ["lookup redirect", "/lookup?q=octocat/hello-world", { redirect: "manual" }],
       ["lookup error", "/lookup?q=nope", {}],
       ["404", "/nope", {}],
+      ["robots.txt", "/robots.txt", {}],
+      ["deep-path redirect", "/octocat/hello-world/issues", { redirect: "manual" }],
       ["405", "/", { method: "POST" }],
       ["HEAD", "/", { method: "HEAD" }],
       ["stylesheet", "/styles.css", {}],

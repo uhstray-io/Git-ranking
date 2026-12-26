@@ -43,7 +43,43 @@ describe("matchRoute", () => {
     });
   });
 
-  it.each(["/octocat", "/octocat/hello-world/issues", "/bad--owner/repo", "/a/b/c/d"])(
+  it.each([
+    ["/octocat/hello-world/issues", "octocat", "hello-world"],
+    ["/octocat/hello-world/issues/12", "octocat", "hello-world"],
+    ["/octocat/hello-world/tree/main/docs/a%20b.md", "octocat", "hello-world"],
+    ["/octocat/hello-world/blob/main/README.md?plain=1", "octocat", "hello-world"],
+    ["/OctoCat/Hello-World/pulls", "OctoCat", "Hello-World"],
+    ["/octocat/hello-world.git/info/refs", "octocat", "hello-world"],
+    ["/octocat/hello-world//", "octocat", "hello-world"],
+    ["/lookup/tool/issues", "lookup", "tool"],
+    ["/a/b/c/d", "a", "b"],
+  ])("sends the deeper GitHub path %j to its repo page", (path, owner, repo) => {
+    expect(route(path)).toEqual({ kind: "repo-redirect", repo: { owner, repo } });
+  });
+
+  it("matches robots.txt exactly", () => {
+    expect(route("/robots.txt")).toEqual({ kind: "robots" });
+    expect(route("/robots.txt?x=1")).toEqual({ kind: "robots" });
+    expect(route("/robots.txt/")).toEqual({ kind: "not-found" });
+  });
+
+  it.each([
+    "/octocat",
+    "/bad--owner/repo",
+    "/bad--owner/repo/issues",
+    "/octocat/hello%20world/issues",
+    "/octocat//issues",
+    "/styles.css",
+    "/favicon.svg",
+    "/__preview/results/popular",
+    "/__preview/results/popular/x",
+    "/.well-known/security.txt",
+    "/lookup",
+  ])("never redirects %j as a deep repo path", (path) => {
+    expect(route(path).kind).not.toBe("repo-redirect");
+  });
+
+  it.each(["/octocat", "/bad--owner/repo", "/bad--owner/repo/issues", "/styles.css"])(
     "returns not-found for %j",
     (path) => {
       expect(route(path)).toEqual({ kind: "not-found" });

@@ -11,7 +11,7 @@
  * named export of the entry module as an entrypoint and refuses to start on a constant.
  */
 import { githubUrl, type RepoRef } from "./github";
-import { canonicalRepo, classify, policyFor, type ServePolicy } from "./outcome";
+import { canonicalRepo, classify, policyFor, REDIRECT_POLICY, type ServePolicy } from "./outcome";
 import { pageCacheKey, readPage, writePage, type CachedPage } from "./page-cache";
 import { lookupErrorMessage, renderHome, renderNotFound } from "./pages";
 import { PREVIEW_VARIANTS } from "./preview/fixtures";
@@ -22,6 +22,7 @@ import { buildResultsPage } from "./results/build";
 import { renderResultsPage } from "./results/render";
 import { matchRoute, previewRoutesEnabled, wwwRedirectTarget } from "./router";
 import { withSecurityHeaders } from "./security";
+import { renderRobotsTxt } from "./seo";
 
 const HTML_TYPE = "text/html; charset=utf-8";
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -122,6 +123,20 @@ async function route(request: Request, env: Env, deps: Dependencies): Promise<Re
           );
     case "repo":
       return repoPage(request, env, deps, match.repo);
+    case "repo-redirect":
+      // A deeper GitHub path (decision D3): the repo page, same origin, query dropped (it
+      // belonged to the GitHub page, e.g. ?plain=1, and the repo page ignores queries).
+      return applyPolicy(
+        redirect(new URL(`/${match.repo.owner}/${match.repo.repo}`, request.url), 301),
+        REDIRECT_POLICY,
+      );
+    case "robots":
+      return new Response(renderRobotsTxt(), {
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+        },
+      });
     case "preview-index":
       return html(renderPreviewIndex(PREVIEW_VARIANTS));
     case "preview-results": {

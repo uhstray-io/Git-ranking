@@ -3,6 +3,7 @@ import {
   githubUrl,
   isValidOwner,
   isValidRepoName,
+  parseDeepRepoPath,
   parseRepoInput,
   parseRepoPath,
   repoKey,
@@ -159,6 +160,35 @@ describe("parseRepoInput", () => {
     ["markup", "<script>alert(1)</script>"],
   ])("rejects %s", (_label, input) => {
     expect(parseRepoInput(input)).toBeNull();
+  });
+});
+
+describe("parseDeepRepoPath", () => {
+  it.each([
+    ["/octocat/hello-world/issues", { owner: "octocat", repo: "hello-world" }],
+    ["/octocat/hello-world/tree/main/src/index.ts", { owner: "octocat", repo: "hello-world" }],
+    ["/octocat/hello-world/blob/main/a%20b.md", { owner: "octocat", repo: "hello-world" }],
+    ["/octocat/hello-world/issues/", { owner: "octocat", repo: "hello-world" }],
+    ["/octocat/hello-world//", { owner: "octocat", repo: "hello-world" }],
+    ["/Octo-Cat/Hello.World/pulls", { owner: "Octo-Cat", repo: "Hello.World" }],
+    ["/octocat/hello-world.git/info/refs", { owner: "octocat", repo: "hello-world" }],
+  ])("maps %j to its repository", (path, expected) => {
+    expect(parseDeepRepoPath(path)).toEqual(expected);
+  });
+
+  it.each([
+    "/",
+    "/octocat",
+    "/octocat/hello-world",
+    "/octocat/hello-world/",
+    "/-bad/repo/issues",
+    "/octocat/../issues",
+    "/octocat/hello%20world/issues",
+    "/octocat//issues",
+    "octocat/hello-world/issues",
+    "/__preview/results/popular",
+  ])("rejects %j", (path) => {
+    expect(parseDeepRepoPath(path)).toBeNull();
   });
 });
 

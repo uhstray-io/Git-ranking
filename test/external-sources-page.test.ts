@@ -1,10 +1,10 @@
 /**
  * End-to-end: repo pages with every registered source (Rising Repos, EvanLi/Github-Ranking,
- * Star History, LibHunt, OpenSSF Scorecard, Ecosyste.ms Awesome) through `handleRequest`, with
- * each upstream stubbed from its recordings (by host), GitHub stubbed with made-up tokens, an
- * in-memory cache and a fixed clock: all sources answering, mixed failures, a page that
- * listing-only sources cannot make "ranked", the "See also" links, JSON, and the subrequest
- * budget of an uncached page.
+ * Star History, OpenSSF Scorecard, Ecosyste.ms Awesome; LibHunt is not registered) through
+ * `handleRequest`, with each upstream stubbed from its recordings (by host), GitHub stubbed
+ * with made-up tokens, an in-memory cache and a fixed clock: all sources answering, mixed
+ * failures, a page that listing-only sources cannot make "ranked", the "See also" links, JSON,
+ * and the subrequest budget of an uncached page.
  */
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -19,8 +19,6 @@ import awesomeInLists from "./fixtures/awesome-ecosystems/in-lists.json";
 import awesomeNotFound from "./fixtures/awesome-ecosystems/not-found.json";
 import evanLiDaily from "./fixtures/evanli/daily.json";
 import evanLiNotYet from "./fixtures/evanli/not-yet.json";
-import libHuntNotTracked from "./fixtures/libhunt/not-tracked.json";
-import libHuntTracked from "./fixtures/libhunt/tracked-new-name.json";
 import scorecardNotScored from "./fixtures/scorecard/not-scored.json";
 import scorecardScored from "./fixtures/scorecard/scored.json";
 import starListed from "./fixtures/star-history/listed.json";
@@ -62,7 +60,6 @@ interface Upstreams {
   readonly rising?: Answer;
   readonly evanli?: Answer;
   readonly star?: Answer;
-  readonly libhunt?: Answer;
   readonly scorecard?: Answer;
   readonly awesome?: Answer;
   readonly github?: Readonly<Record<string, Answer>>;
@@ -78,7 +75,6 @@ function upstreamFetch(answers: Upstreams) {
     "risingrepos.com": answers.rising,
     "raw.githubusercontent.com": answers.evanli,
     "www.star-history.com": answers.star,
-    "www.libhunt.com": answers.libhunt,
     "api.scorecard.dev": answers.scorecard,
     "awesome.ecosyste.ms": answers.awesome,
   };
@@ -98,7 +94,6 @@ const REACT_UPSTREAMS: Upstreams = {
   rising: RECORDINGS.notOnBoard,
   evanli: EVANLI_TODAY,
   star: starListed,
-  libhunt: libHuntTracked,
   scorecard: scorecardNotScored,
   awesome: awesomeInLists,
   github: { [repoApiUrl({ owner: "react", repo: "react" })]: GH.renamedTarget },
@@ -142,7 +137,7 @@ async function get(
 }
 
 describe("repo page with every source answering", () => {
-  it("ranks react/react on EvanLi and lists it on Star History, LibHunt and ecosyste.ms", async () => {
+  it("ranks react/react on EvanLi and lists it on Star History and ecosyste.ms", async () => {
     const { res } = await get("/react/react", REACT_UPSTREAMS);
     expect(res.status).toBe(200);
     expect(res.headers.get("x-robots-tag")).toBeNull();
@@ -151,9 +146,9 @@ describe("repo page with every source answering", () => {
     expect(html).not.toMatch(CSP_UNSAFE);
     const text = pageText(html);
     expect(text).toContain(
-      "Ranked in 1 of 6 sources · 3 list or score it · 2 not ranked · checked",
+      "Ranked in 1 of 5 sources · 2 list or score it · 2 not ranked · checked",
     );
-    expect(text).toContain("1/6 source ranks it");
+    expect(text).toContain("1/5 source ranks it");
     expect(html).toContain('<link rel="canonical" href="https://gitranking.com/react/react">');
     // At a glance: the one rank; presence is never a tile.
     expect(
@@ -167,16 +162,15 @@ describe("repo page with every source answering", () => {
       [...html.matchAll(/<article class="entry result-card [^"]*" id="source-([^"]+)"/g)].map(
         (m) => m[1],
       ),
-    ).toEqual(["evanli-github-ranking", "awesome-ecosystems", "libhunt", "star-history"]);
+    ).toEqual(["evanli-github-ranking", "awesome-ecosystems", "star-history"]);
     expect(text).toContain("ListedHas a Star History page");
-    expect(text).toContain("ListedTracked on LibHunt");
+    expect(html).not.toContain("libhunt");
     expect(text).toContain("ListedIn at least one awesome list");
     expect(html).toContain('href="https://github.com/enaqx/awesome-react"');
     expect(html).not.toContain("Global Rank");
     // The rest collapse into one line.
     expect(text).toContain("Not listed in: OpenSSF Scorecard, Rising Repos");
     // Credits for every source, attribution where the license asks for it.
-    expect(text).toContain("Listing from LibHunt (libhunt.com), CC BY-SA 4.0");
     expect(text).toContain("Data from ecosyste.ms (awesome.ecosyste.ms), CC BY-SA 4.0");
     expect(text).toContain("Data from EvanLi/Github-Ranking (MIT License)");
     expect(text).toContain("Data from OpenSSF Scorecard (api.scorecard.dev), CDLA-Permissive-2.0");
@@ -203,7 +197,6 @@ describe("repo page with every source answering", () => {
       ["risingrepos", "unranked"],
       ["evanli-github-ranking", "ranked"],
       ["star-history", "ranked"],
-      ["libhunt", "ranked"],
       ["openssf-scorecard", "unranked"],
       ["awesome-ecosystems", "ranked"],
     ]);
@@ -231,7 +224,7 @@ describe("repo page with mixed failures", () => {
       {
         ...REACT_UPSTREAMS,
         rising: () => new Response("down", { status: 503 }),
-        libhunt: () => new Response(null, { status: 429 }),
+        scorecard: () => new Response(null, { status: 429 }),
         star: hangingFetch(),
       },
       { deps: { sleep: () => new Promise((resolve) => setTimeout(resolve, 50)) } },
@@ -241,11 +234,9 @@ describe("repo page with mixed failures", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const text = pageText(await res.text());
     expect(text).toContain("Rising Repos is having trouble right now (HTTP 503).");
-    expect(text).toContain("LibHunt is limiting requests right now (HTTP 429).");
+    expect(text).toContain("OpenSSF Scorecard is limiting requests right now (HTTP 429).");
     expect(text).toContain("Star History did not answer in time.");
-    expect(text).toContain(
-      "Ranked in 1 of 6 sources · 1 lists or scores it · 1 not ranked · 3 unavailable",
-    );
+    expect(text).toContain("Ranked in 1 of 5 sources · 1 lists or scores it · 3 unavailable");
   });
 
   it("listing-only answers plus a failure: unavailable, never 'not ranked'", async () => {
@@ -253,8 +244,7 @@ describe("repo page with mixed failures", () => {
       rising: RECORDINGS.notOnBoard,
       evanli: () => new Response("down", { status: 500 }),
       star: starSoft404,
-      libhunt: libHuntTracked,
-      scorecard: scorecardNotScored,
+      scorecard: scorecardScored,
       awesome: awesomeNotFound,
       github: { [repoApiUrl({ owner: "octocat", repo: "Hello-World" })]: GH.found },
     });
@@ -274,8 +264,7 @@ describe("repo page that only listing sources know", () => {
   const helloWorld: Upstreams = {
     rising: RECORDINGS.notOnBoard,
     evanli: EVANLI_TODAY,
-    star: starSoft404,
-    libhunt: libHuntTracked,
+    star: starListed,
     scorecard: scorecardScored,
     awesome: awesomeNotFound,
     github: { [repoApiUrl({ owner: "octocat", repo: "Hello-World" })]: GH.found },
@@ -291,12 +280,12 @@ describe("repo page that only listing sources know", () => {
     const text = pageText(html);
     expect(text).toContain("Sorry, this repository has not been ranked yet.");
     expect(text).toContain(
-      "We checked 4 ranking sources: Ecosyste.ms Awesome (checked Dec 26, 2026), EvanLi/Github-Ranking (checked Dec 26, 2026), Rising Repos (checked Dec 26, 2026), Star History (checked Dec 26, 2026).",
+      "We checked 3 ranking sources: Ecosyste.ms Awesome (checked Dec 26, 2026), EvanLi/Github-Ranking (checked Dec 26, 2026), Rising Repos (checked Dec 26, 2026).",
     );
     expect(text).toContain(
-      "2 more sources list or score it without ranking it: LibHunt, OpenSSF Scorecard. See below.",
+      "2 more sources list or score it without ranking it: Star History, OpenSSF Scorecard. See below.",
     );
-    expect(html).toContain('id="source-libhunt"');
+    expect(html).toContain('id="source-star-history"');
     expect(html).toContain('id="source-openssf-scorecard"');
     // No language from GitHub: the all-languages Trending page.
     expect(html).toContain(
@@ -365,7 +354,6 @@ describe("subrequest budget (Free plan: 50 a request, Cache API calls included)"
             ? new Response(EVANLI_CSV, { status: 200 })
             : replay(evanLiNotYet),
         star: starSoft404,
-        libhunt: libHuntNotTracked,
         scorecard: scorecardScored,
         awesome: awesomeInLists,
         github: {
@@ -400,7 +388,8 @@ describe("subrequest budget (Free plan: 50 a request, Cache API calls included)"
     );
     // GitHub: 2 mints, 3 API calls; sources: 1 each, EvanLi 2.
     expect(calls.filter((c) => c.url.startsWith("https://api.github.com/")).length).toBe(5);
-    expect(fetches).toBe(12);
+    expect(calls.some((c) => new URL(c.url).host.endsWith("libhunt.com"))).toBe(false);
+    expect(fetches).toBe(11);
     expect(total).toBeLessThan(40);
   });
 

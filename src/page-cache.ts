@@ -23,9 +23,10 @@ import type { ResponseCache } from "./rankings/types";
  * Bump when stored pages would no longer be served correctly: the entry format changed, or the
  * page markup changed so that a stored page would not match the current public/styles.css
  * ("2": the Broadsheet redesign; "3": Phase 2, GitHub identity, redirects and the 404 page;
- * "4": the external sources, "ranked" meaning a position, and the "See also" links).
+ * "4": the external sources, "ranked" meaning a position, and the "See also" links; "5": LibHunt
+ * taken off, so stored pages with its "Unavailable" card stop being served).
  */
-export const PAGE_CACHE_VERSION = "4";
+export const PAGE_CACHE_VERSION = "5";
 
 export type Representation = "html" | "json";
 

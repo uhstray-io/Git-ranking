@@ -45,7 +45,6 @@ describe("ranking registry", () => {
       "risingrepos",
       "evanli-github-ranking",
       "star-history",
-      "libhunt",
       "openssf-scorecard",
       "awesome-ecosystems",
     ]);

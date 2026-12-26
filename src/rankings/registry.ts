@@ -2,7 +2,6 @@ import type { RepoRef } from "../github";
 import { SourceUnavailableError, unavailableMessage } from "./errors";
 import { awesomeEcosystems } from "./sources/awesome";
 import { evanLi } from "./sources/evanli";
-import { libHunt } from "./sources/libhunt";
 import { risingRepos } from "./sources/risingrepos";
 import { scorecard } from "./sources/scorecard";
 import { starHistory } from "./sources/starhistory";
@@ -21,13 +20,17 @@ import type {
  * To add one (only once the user has chosen it), create `src/rankings/sources/<id>.ts`
  * exporting a `RankingSource`, add it here, and add tests under `test/`. Each source costs
  * up to three subrequests on an uncached page (cache match, fetch, cache put; EvanLi four),
- * inside the 50 a request the Free plan allows: test/subrequest-budget.test.ts keeps count.
+ * inside the 50 a request the Free plan allows: test/external-sources-page.test.ts keeps count.
+ *
+ * LibHunt (src/rankings/sources/libhunt.ts) is integrated but not registered: since 2026-12-26
+ * it answers HTTP 403 to every request from the Worker (LibHunt's own access control), so the
+ * user took it off the live site. Its code, tests, fixtures and `npm run contract:libhunt`
+ * stay so it can come back; re-registering it needs the user's OK.
  */
 export const rankingSources: readonly RankingSource[] = [
   risingRepos,
   evanLi,
   starHistory,
-  libHunt,
   scorecard,
   awesomeEcosystems,
 ];

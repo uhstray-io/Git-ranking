@@ -1,7 +1,8 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// Live contract checks against real upstreams: `npm run contract:risingrepos`,
+// Live contract checks against real upstreams: `npm run contract:risingrepos`, `contract:evanli`,
+// `contract:star-history`, `contract:libhunt`, `contract:scorecard`, `contract:awesome`,
 // `npm run contract:github` and `npm run contract:github-app`. NOT part of `npm run check` or
 // CI: they need the network and depend on live data. Unlike vitest.config.ts, outbound
 // requests reach the real network here.

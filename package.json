@@ -23,7 +23,12 @@
     "check": "npm run types:check && npm run typecheck && npm run lint && npm run format:check && npm run test",
     "contract:risingrepos": "vitest run --config vitest.contract.config.ts test/contract/risingrepos.contract.ts",
     "contract:github": "vitest run --config vitest.contract.config.ts test/contract/github.contract.ts",
-    "contract:github-app": "vitest run --config vitest.contract.config.ts --silent=false --reporter=verbose test/contract/github-app.contract.ts"
+    "contract:github-app": "vitest run --config vitest.contract.config.ts --silent=false --reporter=verbose test/contract/github-app.contract.ts",
+    "contract:evanli": "vitest run --config vitest.contract.config.ts --silent=false test/contract/evanli.contract.ts",
+    "contract:star-history": "vitest run --config vitest.contract.config.ts test/contract/star-history.contract.ts",
+    "contract:libhunt": "vitest run --config vitest.contract.config.ts test/contract/libhunt.contract.ts",
+    "contract:scorecard": "vitest run --config vitest.contract.config.ts test/contract/scorecard.contract.ts",
+    "contract:awesome": "vitest run --config vitest.contract.config.ts test/contract/awesome.contract.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",

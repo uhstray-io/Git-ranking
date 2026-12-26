@@ -8,7 +8,9 @@
  *     404  not listed
  *
  * Facts checked on 2026-12-26: the page path is matched lowercased ("microsoft/typescript/"
- * is listed, "microsoft/TypeScript/" is a soft 404; the title then gives the real casing); it
+ * and "octocat/spoon-knife/" are listed, "microsoft/TypeScript/" and "octocat/Spoon-Knife/"
+ * are soft 404s; the title of a listed page gives the real casing), so the source always asks
+ * lowercased and treats the soft 404 as not listed; it
  * is not rename-aware ("facebook/react/" is a 404, "react/react/" is listed), which is why the
  * page path is GitHub's current spelling whenever GitHub answered (other spellings get a 301
  * before any card renders); without the trailing slash it answers 308; the <title> comes

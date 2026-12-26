@@ -147,8 +147,8 @@ describe("Star History: edge cache", () => {
   it("keeps a page and a not-listed answer for a day, whatever max-age=0 says", async () => {
     for (const recording of [listed, softNotFound, notFound]) {
       const cache = new MemoryCache();
-      const url = recording.request.url;
-      const [, owner = "", repo = ""] = new URL(url).pathname.split("/");
+      const [, owner = "", repo = ""] = new URL(recording.request.url).pathname.split("/");
+      const url = pageUrl({ owner, repo });
       await starHistory.lookup({ owner, repo }, context(answering(recording).fetch, cache));
       expect(cache.puts).toEqual([url]);
       expect(cache.cacheControl(url)).toBe(`max-age=${String(PRESENCE_TTL_SECONDS)}`);

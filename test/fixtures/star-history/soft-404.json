@@ -1,8 +1,8 @@
 {
-  "note": "A repository without a page: 200, but the title is \"404 — Star History\" (a soft 404). TRIMMED: the body is the page's first bytes verbatim through </title> (the whole page is about 6.6 KB). Headers: content and caching only.",
+  "note": "A soft 404: 200, but the title is \"404 — Star History\". Asked in GitHub's casing (Spoon-Knife), which Star History does not match: asked lowercased (octocat/spoon-knife/) the same repository has a page (\"octocat/Spoon-Knife - 14.4k Stars · Global Rank #3705\", checked 2026-12-26), so the source always asks lowercased and treats this title as not listed. TRIMMED: the body is the page's first bytes verbatim through </title> (the whole page is about 6.6 KB). Headers: content and caching only.",
   "recordedAt": "2026-12-26T09:40:00Z",
   "request": {
-    "url": "https://www.star-history.com/octocat/spoon-knife/"
+    "url": "https://www.star-history.com/octocat/Spoon-Knife/"
   },
   "response": {
     "status": 200,

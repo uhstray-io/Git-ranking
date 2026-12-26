@@ -1,0 +1,14 @@
+{
+  "note": "Constructed, not recorded: GitHub is having trouble (a 5xx). Body shaped like GitHub's JSON error messages.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/Hello-World"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": "{\"message\":\"Service Unavailable\",\"status\":\"503\"}"
+  }
+}

@@ -1,8 +1,18 @@
 /**
  * Shared test doubles: an in-memory `ResponseCache`, stub `fetch` functions and the recorded
- * Rising Repos answers in test/fixtures/risingrepos/. Nothing here touches the network or the
- * real edge cache.
+ * answers of Rising Repos (test/fixtures/risingrepos/) and the GitHub API
+ * (test/fixtures/github/). Nothing here touches the network or the real edge cache.
  */
+import ghFound from "./fixtures/github/found.json";
+import ghFoundOtherCasing from "./fixtures/github/found-other-casing.json";
+import ghMalformed from "./fixtures/github/malformed-200.json";
+import ghNotFound from "./fixtures/github/not-found.json";
+import ghNotModified from "./fixtures/github/not-modified.json";
+import ghRateLimited from "./fixtures/github/rate-limited-403.json";
+import ghRenamed from "./fixtures/github/renamed-301.json";
+import ghRenamedTarget from "./fixtures/github/renamed-target.json";
+import ghSecondaryLimit from "./fixtures/github/secondary-limit-429.json";
+import ghServerError from "./fixtures/github/server-error-503.json";
 import notOnBoard from "./fixtures/risingrepos/not-on-board.json";
 import oddCasing from "./fixtures/risingrepos/odd-casing.json";
 import onBoardHistory from "./fixtures/risingrepos/on-board-history.json";
@@ -30,9 +40,49 @@ export const RECORDINGS = {
   notOnBoard,
 } satisfies Record<string, Recording>;
 
+/** Recorded (or, where the note says so, constructed) GitHub REST API answers. */
+export const GITHUB_RECORDINGS = {
+  found: ghFound,
+  foundOtherCasing: ghFoundOtherCasing,
+  renamed: ghRenamed,
+  renamedTarget: ghRenamedTarget,
+  notFound: ghNotFound,
+  notModified: ghNotModified,
+  rateLimited: ghRateLimited,
+  secondaryLimit: ghSecondaryLimit,
+  serverError: ghServerError,
+  malformed: ghMalformed,
+} satisfies Record<string, Recording>;
+
+/**
+ * A stub GitHub API: answers each lowercased request URL from `routes` (a recording, or a
+ * function for custom answers) and anything else with a 599, and records every call.
+ */
+export function stubGitHub(
+  routes: Readonly<Record<string, Recording | ((init: RequestInit | undefined) => Response)>>,
+): { fetch: typeof fetch; calls: FetchCall[] } {
+  const lowered = new Map(Object.entries(routes).map(([url, r]) => [url.toLowerCase(), r]));
+  return stubFetch((url, init) => {
+    const route = lowered.get(url.toLowerCase());
+    if (route === undefined) return new Response("no stub for this URL", { status: 599 });
+    return typeof route === "function" ? route(init) : replay(route);
+  });
+}
+
+/** A recording's body with some fields replaced (e.g. `{ private: true }`). */
+export function withFields(recording: Recording, fields: Record<string, unknown>): Recording {
+  const body = JSON.parse(recording.response.body) as Record<string, unknown>;
+  return {
+    ...recording,
+    response: { ...recording.response, body: JSON.stringify({ ...body, ...fields }) },
+  };
+}
+
 /** A fresh Response for a recording (bodies can only be read once). */
 export function replay(recording: Recording, extraHeaders: Record<string, string> = {}): Response {
-  return new Response(recording.response.body, {
+  // 204, 205 and 304 answers have no body at all (not an empty one).
+  const nullBody = [204, 205, 304].includes(recording.response.status);
+  return new Response(nullBody ? null : recording.response.body, {
     status: recording.response.status,
     headers: { ...recording.response.headers, ...extraHeaders },
   });

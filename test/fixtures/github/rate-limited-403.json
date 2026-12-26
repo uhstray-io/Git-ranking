@@ -1,0 +1,20 @@
+{
+  "note": "Constructed, not recorded (recording one would mean exhausting a budget): the primary rate limit is exhausted. GitHub documents a 403 or 429 with x-ratelimit-remaining 0 and x-ratelimit-reset in UTC epoch seconds (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api); the message follows GitHub's wording for authenticated requests, with a placeholder user ID. Reset is 2026-12-26T04:30:00Z.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/Hello-World"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-github-api-version-selected": "2026-03-10",
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-used": "5000",
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-reset": "1798259400"
+    },
+    "body": "{\"message\":\"API rate limit exceeded for user ID 1.\",\"documentation_url\":\"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api\",\"status\":\"403\"}"
+  }
+}

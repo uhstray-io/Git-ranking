@@ -1,0 +1,29 @@
+{
+  "note": "A conditional request with the ETag of found.json: 304, no body. Verbatim headers. Recorded unauthenticated (no token), so the rate-limit headers show the anonymous 60-an-hour budget; tests override them where the budget matters. Only content, caching, location and rate-limit headers are kept (no Date, request id or edge region).",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/Hello-World",
+    "headers": {
+      "user-agent": "GitRanking/0.1 (+https://gitranking.com)",
+      "accept": "application/vnd.github+json",
+      "x-github-api-version": "2026-03-10",
+      "if-none-match": "W/\"f675211d1746b6c2431b782255b8677526dac8c3b97b8856644a0d4b6faff0a4\""
+    }
+  },
+  "response": {
+    "status": 304,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=60, s-maxage=60",
+      "etag": "W/\"f675211d1746b6c2431b782255b8677526dac8c3b97b8856644a0d4b6faff0a4\"",
+      "last-modified": "Sat, 26 Dec 2026 05:19:17 GMT",
+      "x-github-api-version-selected": "2026-03-10",
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "55",
+      "x-ratelimit-used": "5",
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-reset": "1798271355"
+    },
+    "body": ""
+  }
+}

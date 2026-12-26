@@ -1,0 +1,25 @@
+{
+  "note": "No such repository: 404. Body verbatim. Recorded unauthenticated (no token), so the rate-limit headers show the anonymous 60-an-hour budget; tests override them where the budget matters. Only content, caching, location and rate-limit headers are kept (no Date, request id or edge region).",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/this-repo-does-not-exist-xyz",
+    "headers": {
+      "user-agent": "GitRanking/0.1 (+https://gitranking.com)",
+      "accept": "application/vnd.github+json",
+      "x-github-api-version": "2026-03-10"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-github-api-version-selected": "2026-03-10",
+      "x-ratelimit-limit": "60",
+      "x-ratelimit-remaining": "57",
+      "x-ratelimit-used": "3",
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-reset": "1798271355"
+    },
+    "body": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/repos#get-a-repository\",\"status\":\"404\"}"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "note": "Constructed, not recorded: a 200 whose body is not a usable repository object (full_name missing, stargazers_count a string). Must be treated as unknown, never as not found.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/Hello-World"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-remaining": "4999",
+      "x-ratelimit-used": "1",
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-reset": "1798259400"
+    },
+    "body": "{\"id\":1296269,\"name\":\"Hello-World\",\"private\":false,\"stargazers_count\":\"4386\",\"archived\":false}"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "note": "Constructed, not recorded: a secondary rate limit. GitHub documents a 403 or 429 with a message saying a secondary rate limit was exceeded, and a retry-after header in seconds when it applies (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). The primary budget is not exhausted.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/repos/octocat/Hello-World"
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": "60",
+      "x-ratelimit-limit": "5000",
+      "x-ratelimit-remaining": "4200",
+      "x-ratelimit-used": "800",
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-reset": "1798259400"
+    },
+    "body": "{\"message\":\"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.\",\"documentation_url\":\"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits\",\"status\":\"429\"}"
+  }
+}

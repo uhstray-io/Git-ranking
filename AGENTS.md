@@ -10,11 +10,12 @@ Canonical instructions for AI coding agents (and humans) working in this reposit
 `https://gitranking.com/<owner>/<repo>` shows the external websites and lists that rank
 GitHub repositories, and where that repo sits on each.
 
-Status: a "rankings coming soon" preview; every push to `main` deploys it to
-https://gitranking.com. Routing and validation work; **no ranking sources exist yet**. Which
-sources to use, how to fetch them, caching/storage and the UI approach are open decisions,
-listed in [docs/architecture.md](docs/architecture.md#open-decisions). Do not pick one of those
-on your own: propose it to the user.
+Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
+validation work, and **one ranking source is connected: Rising Repos** (owned by the user), looked
+up live per request with an edge cache. Which further sources to use, how to fetch them,
+storage for crawled lists and the UI approach are open decisions, listed in
+[docs/architecture.md](docs/architecture.md#open-decisions). Do not pick one of those on your
+own: propose it to the user.
 
 ## Layout
 
@@ -29,10 +30,15 @@ src/
   pages.ts              Server-rendered HTML pages and shared layout (no framework)
   html.ts               escapeHtml()
   rankings/
-    types.ts            RankingSource interface and result types
-    registry.ts         rankingSources (empty) and lookupAll()
-  results/              Results-page design draft (used only by the previews so far)
+    types.ts            RankingSource contract, RankingLookup/RankingOutcome, ResponseCache
+    registry.ts         rankingSources ([risingRepos]) and lookupAll() (failure isolation)
+    errors.ts           SourceUnavailableError (visitor-safe reason) and the generic message
+    cache.ts            Edge cache of upstream answers (TTL from Cache-Control, else 1 hour)
+    sources/
+      risingrepos.ts    Rising Repos: /api/repo lookup, parser, metrics mapping
+  results/              Results page (live repo page and previews)
     model.ts            ResultsPageModel view model (cards, metrics, freshness, licenses)
+    build.ts            buildResultsPage(repo, outcomes, now): outcomes -> model (pure)
     rules.ts            Pure display rules: staleness, highlight selection, card order
     render.ts           renderResultsPage(model)
   preview/              Dev-only design previews (PREVIEW_ROUTES="true" only)
@@ -41,6 +47,10 @@ src/
 public/                 Static files, served through the ASSETS binding when no route matches
                         (styles.css holds the design tokens and shared components)
 test/                   Vitest tests (run inside workerd); own tsconfig.json
+  support.ts            Test doubles: MemoryCache, stub fetches, fixed clock, RECORDINGS
+  fixtures/risingrepos/ Recorded live Rising Repos answers (verbatim) used by the tests
+  sources/              One test file per ranking source
+  contract/             Live contract checks (npm run contract:*; never in npm run check)
 docs/architecture.md    Request flow, module boundaries, open decisions
 .github/workflows/ci.yml  CI: npm run check on PRs and main; deploys main to production
 wrangler.jsonc          Worker config (name, compat date, assets, vars, routes)
@@ -64,6 +74,7 @@ Requires Node.js >= 22.19 (CI uses Node 24, see `.nvmrc`) and npm.
 | Regenerate Worker types                     | `npm run types`                            |
 | Check generated types are current           | `npm run types:check`                      |
 | Build bundle without deploying              | `npm run build` (writes `dist/`)           |
+| Live Rising Repos contract check (network)  | `npm run contract:risingrepos`             |
 
 `npm run check` = `types:check` + `typecheck` + `lint` + `format:check` + `test`. CI runs exactly
 this. It must pass before you commit.
@@ -104,8 +115,18 @@ account, and must not read, set or print the deploy secrets.
   wrangler types it as `string`, so remove it before `npm run check`). Owner names cannot
   start with `_`, so `/__preview...` never collides with `/<owner>/<repo>`.
 - Ranking sources: one file per source in `src/rankings/sources/<id>.ts` implementing
-  `RankingSource`, registered in `src/rankings/registry.ts`, with tests that stub network I/O via
-  the injected `fetch`. Only add a source once the user has chosen it.
+  `RankingSource` (declaring `measured`, `license`, `attribution`, `cadence`), registered in
+  `src/rankings/registry.ts`. Use only the injected `ctx.fetch`, `ctx.cache` and `ctx.now`;
+  send an identifying `User-Agent` and use a short timeout. Throw `SourceUnavailableError` with
+  a visitor-facing reason for failures; never cache errors. Tests in `test/sources/<id>.test.ts`
+  use recorded answers saved verbatim in `test/fixtures/<id>/`. No test may hit the network:
+  `vitest.config.ts` answers every outbound request with 599. Live checks go in
+  `test/contract/<id>.contract.ts` behind an `npm run contract:<id>` script, never in
+  `npm run check`. Only add a source once the user has chosen it.
+- Rising Repos (`src/rankings/sources/risingrepos.ts`): the user's own site. Read its docs in the
+  local checkouts `A:\Claude\rising-repos-api` and `A:\Claude\rising-repos-site` but never
+  modify, commit to or build in them. Probe the live API sparingly (it rate limits /api/ per IP),
+  and stop and report if it answers 403 or a bot challenge.
 - Tests live in `test/*.test.ts` and run in the Workers runtime through
   `@cloudflare/vitest-plugin`. Use `exports.default.fetch` from `cloudflare:workers` for
   end-to-end Worker tests.
@@ -133,8 +154,10 @@ account, and must not read, set or print the deploy secrets.
 ## Quality gates
 
 - `npm run check` must pass before any merge into `main`.
-- An evals/regression suite will be added once the site has real features (an open decision in
-  [docs/architecture.md](docs/architecture.md#open-decisions)).
+- The first regression gate is in `npm run check`: recorded-fixture tests per ranking source
+  (parsing, error handling, caching) and end-to-end repo-page tests with the network stubbed
+  (`test/sources/`, `test/repo-page.test.ts`). What else to add, and live contract checks in CI,
+  is open decision 11 in [docs/architecture.md](docs/architecture.md#open-decisions).
 
 ## Security controls: stop, do not work around
 

@@ -30,10 +30,14 @@ Worker: src/index.ts  handleRequest()
         anything else     → a file in public/ via env.ASSETS.fetch (e.g. /styles.css),
                             or not-found (404) if there is none
    3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
+        ctx = { env, fetch, cache: caches.default, now } (all injectable via handleRequest)
         queries every RankingSource concurrently; one failing source becomes an
-        "error" outcome instead of failing the page
-   4. Render                                src/pages.ts (HTML) or JSON
-        JSON when the client sends Accept: application/json without text/html
+        "error" outcome with a visitor-safe message instead of failing the page.
+        Today: Rising Repos only (see "Rising Repos" below)
+   4. Render  buildResultsPage(repo, outcomes, now)   src/results/build.ts  (pure)
+              renderResultsPage(model)               src/results/render.ts (HTML)
+        or JSON ({ repo, rankings: outcomes }) when the client sends Accept: application/json
+        without text/html
    5. withSecurityHeaders(response)          src/security.ts
         on every response: pages, JSON, redirects, errors and static files
 ```
@@ -92,43 +96,105 @@ deliberately.
 
 ## Module boundaries
 
-| Module                     | Responsibility                                        | May depend on             |
-| -------------------------- | ----------------------------------------------------- | ------------------------- |
-| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing          | nothing                   |
-| `src/router.ts`            | URL → `Route` (pure, no I/O)                          | `github`                  |
-| `src/rankings/types.ts`    | `RankingSource` contract and result types             | `github` (types)          |
-| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation | `rankings/types`          |
-| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                   | `github`, `router`, types |
-| `src/results/`             | Results-page model, pure display rules, renderer      | `github`, `pages`, types  |
-| `src/preview/`             | Dev-only previews and SAMPLE fixtures                 | `results`, `pages`        |
-| `src/index.ts`             | Worker entry: HTTP concerns, wiring                   | everything above          |
+| Module                     | Responsibility                                         | May depend on                     |
+| -------------------------- | ------------------------------------------------------ | --------------------------------- |
+| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing           | nothing                           |
+| `src/router.ts`            | URL → `Route` (pure, no I/O)                           | `github`                          |
+| `src/rankings/types.ts`    | `RankingSource` contract and result types              | `github`, `results/model` (types) |
+| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation  | `rankings/*`                      |
+| `src/rankings/cache.ts`    | Edge cache of upstream answers via `ResponseCache`     | `rankings/types`                  |
+| `src/rankings/sources/*`   | One ranking source each; I/O only through `ctx`        | `rankings/*`, `github`            |
+| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                    | `github`, `router`, types         |
+| `src/results/`             | Results-page model, outcomes -> model, rules, renderer | `github`, `pages`, types          |
+| `src/preview/`             | Dev-only previews and SAMPLE fixtures                  | `results`, `pages`                |
+| `src/index.ts`             | Worker entry: HTTP concerns, wiring                    | everything above                  |
 
 Rules: parsing and routing stay pure; network and storage access goes through dependencies
-passed in (`RankingLookupContext`), so tests never hit the network.
+passed in (`RankingLookupContext`: `fetch`, `cache`, `now`), so tests never hit the network.
+As a backstop, `vitest.config.ts` answers every real outbound request from tests with a 599.
 
 ## Where ranking sources plug in
 
 ```ts
-// src/rankings/types.ts
-interface RankingSource {
-  readonly id: string; // stable slug
-  readonly name: string; // display name
-  readonly homepage: string; // URL of the list
-  lookup(repo: RepoRef, ctx: RankingLookupContext): Promise<RankingEntry | null>;
+// src/rankings/types.ts (abridged)
+interface RankingSource extends SourceInfo /* id, name, homepage, license, attribution?, cadence? */ {
+  readonly measured: string; // what it measures, shown under the name
+  lookup(repo: RepoRef, ctx: RankingLookupContext): Promise<RankingLookup>;
 }
+type RankingLookup =
+  | { status: "ranked"; entry: { metrics: [Metric, ...Metric[]]; entryUrl?; asOf; note? } }
+  | { status: "unranked"; checkedAt: string }
+  | { status: "pending"; note?: string };
+// Failures are thrown: SourceUnavailableError(reason) shows its reason, anything else a generic one.
 ```
+
+`SourceInfo`, `Metric`, `Scope` and `Cadence` are the results-page types from
+`src/results/model.ts`, so a source declares exactly what its card shows.
 
 To add a source (only once the user has chosen it):
 
 1. Create `src/rankings/sources/<id>.ts` exporting an object that implements `RankingSource`.
-   Use `ctx.fetch`, not the global `fetch`. Return `null` when the repo is not listed; throw on
-   real failures.
+   Use `ctx.fetch`, `ctx.cache` and `ctx.now`, never the globals. Send an identifying
+   `User-Agent`, use a short timeout, and validate the answer defensively.
 2. Add it to `rankingSources` in `src/rankings/registry.ts`.
-3. Add `test/sources/<id>.test.ts` that stubs `ctx.fetch` with recorded responses.
+3. Save real answers verbatim in `test/fixtures/<id>/` and add `test/sources/<id>.test.ts`
+   that stubs `ctx.fetch` with them (parsing, errors, caching).
 4. Any binding it needs (KV, D1, secrets) goes in `wrangler.jsonc`; then run `npm run types`.
 
-Research on candidate sources happens separately (a survey is planned at
-`docs/research/ranking-sources.md` on its own branch).
+Research on candidate sources: [docs/research/ranking-sources.md](research/ranking-sources.md).
+
+## Rising Repos (first source)
+
+[Rising Repos](https://risingrepos.com/) publishes a daily board of GitHub repositories gaining
+stars faster than their own pace predicts. It is the user's own site, and the first source
+connected (`src/rankings/sources/risingrepos.ts`). Facts below come from the local checkouts of
+rising-repos-api (`src/route.rs`, `src/search.rs`, `src/render.rs`, `src/lib.rs`, README) and
+rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers recorded on
+2026-12-26 into `test/fixtures/risingrepos/`.
+
+- **Lookup:** one live request per repo page,
+  `GET https://risingrepos.com/api/repo/<owner>/<name>?format=json` (without `format=json` it
+  answers Markdown). 200 gives `repository.full_name`, `last_board_day`, `last_rank` and
+  `history: [{board_day, rank}]` (also `language`, `stars` and the owner's `description`,
+  which are not shown). 404 (a Markdown body) means it was on no board. 503 means the service
+  has not loaded its list.
+- **Names:** the lookup ignores ASCII case, so we ask in lowercase (also the cache key) and keep
+  the visitor's casing in the header. A repo is listed under the name it had on its last board:
+  asking by an older or newer name answers 404, shown as "not listed".
+- **Metrics:** best rank (the first board day it reached it) as a `rank` with a `period` scope,
+  the latest board's rank when that was a different day, and the number of board days as a
+  `count`. There is no board size in the answer, so no "of N". The note says a rank is a
+  position on one day's board of star growth, not total stars.
+- **Freshness:** `asOf` is when Rising Repos answered (so the card's "As of" is our check, not
+  the board day, which is in the metric labels). Cadence: daily.
+- **Entry link:** `https://risingrepos.com/api/go/<owner>/<name>` with the listed spelling. It
+  302s to the board day of the best rank with the row opened. Rising Repos documents it as a
+  permanent address (README cards use it) that may later lead to a page per repository; building
+  the `/days/<day>/` URL ourselves would bypass that.
+- **License:** none stated in the Rising Repos docs, so "License not stated"; credited as
+  "Data from Rising Repos".
+- **Requests:** `User-Agent: GitRanking/0.1 (+https://gitranking.com)`, `Accept:
+application/json`, `redirect: manual`, 3 s timeout (`AbortSignal.timeout`).
+- **Failures** (all shown as an "Unavailable" card with a short reason, never cached): timeout,
+  network error, 403, 429, 5xx, any other status (including redirects), an unreadable or
+  unexpectedly shaped answer.
+- **Caching:** `caches.default` (per Cloudflare data centre), keyed on the lowercased upstream
+  URL. Successful and not-listed answers are stored with the upstream body, status and fetch
+  time; TTL from the upstream `Cache-Control` (`s-maxage`, then `max-age`, capped at one day;
+  `no-store`/`no-cache`/`private` are not stored), else one hour. `/api/repo` sends no
+  `Cache-Control` today, so one hour applies. A cache failure never fails the lookup.
+- **Access controls on risingrepos.com:** the zone rate limits `/api/` to 50 requests per
+  10 seconds per IP and data centre (answering 429), and some clients without an identifying
+  User-Agent got Cloudflare error 1010 (403). Cloudflare documents that Worker subrequests carry
+  the `cf.worker.upstream_zone` field (header `CF-Worker`, value `gitranking.com`) and arrive
+  with a fixed Worker client IP for cross-zone requests
+  ([HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)). Not
+  verified from production yet: whether the rate limit then counts all of Git Ranking's
+  requests from a data centre as one visitor. The owner can exempt `cf.worker.upstream_zone eq
+"gitranking.com"` in the Rising Repos zone's rules if it does.
+- **Live contract check:** `npm run contract:risingrepos` (`vitest.contract.config.ts`,
+  `test/contract/`) asks the real API about the recorded repos and checks shape and status.
+  Not part of `npm run check` or CI.
 
 ## Configuration
 
@@ -186,8 +252,8 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   replaces Cron Triggers on Workers Paid, which the survey found would be needed to parse the
   larger lists within Workers CPU limits. Still open: which storage (KV, D1 or R2), and each
   source's schedule and processing (see open decisions 2 and 3).
-- **Results page design** (the draft in `src/results/`, viewable at the dev-only previews; the
-  production repo page does not use it yet). Rules live in `src/results/rules.ts` (pure; "now"
+- **Results page design** (`src/results/`; the live repo page uses it, and the dev-only previews
+  show it with sample data). Rules live in `src/results/rules.ts` (pure; "now"
   is the model's `generatedAt`, never the clock); the view model holds facts only:
   - _At a glance:_ up to 4 tiles chosen by rule, never by hand, at most one per source, from
     fresh ranked cards only (not stale, unavailable, checking or not ranked). First one tile per
@@ -220,28 +286,35 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     no license found says "License not stated" and is still credited ("Data from <name>").
   - _Mobile:_ in the two-column grids (tiles, metrics) an odd last item spans both columns;
     cards use tighter padding and gaps below 30rem. No collapsible sections.
-  - The header "Preview" badge and the footer "Rankings are coming soon" copy stay.
+  - The header "Preview" badge and the footer "Rankings are coming soon" copy stay. Live pages
+    add "Only 1 ranking source is connected so far; more are coming." under the summary line
+    and never show the "Sample data" banner.
+- **First source:** Rising Repos, looked up live per request with the Cache API (see
+  [Rising Repos](#rising-repos-first-source)). The repo header shows owner/repo and "View on
+  GitHub" only: no GitHub API call (no token yet), so no stars, description or topics.
 
 ## Open decisions
 
-1. **Ranking sources.** Which external lists or sites to include, and how to get each one's data
+1. **Ranking sources.** Rising Repos is connected (above). Which other external lists or sites to include, and how to get each one's data
    (official API, published dataset, scraping and its terms of use).
 2. **Fetching model.** Scheduled crawls of list-only sources run in GitHub Actions (decided,
    above). Still open: the per-source plan (which sources, schedule, parsing, how Actions
-   authenticates to push to Cloudflare), and for sources with a per-repo API, whether to look up
-   live per request with a cache or also precompute.
-3. **Caching and storage.** Where crawled results land (Workers KV, D1 or R2), and the Cache
-   API or KV for per-request lookups; TTLs per source; how stale data and "last crawled" times
+   authenticates to push to Cloudflare). Per-repo APIs are looked up live per request with the
+   Cache API (Rising Repos does this); whether to also precompute is still open.
+3. **Caching and storage.** Where crawled results land (Workers KV, D1 or R2). Per-request
+   lookups use the Cache API (decided with Rising Repos; one hour unless upstream says
+   otherwise). Still open: TTLs for other sources, KV if a global cache is needed; how stale data and "last crawled" times
    are shown.
 4. **Rate limits and abuse.** Limits toward upstream sources (and GitHub, if used) and for our
-   own visitors; whether an API token is needed.
+   own visitors; whether an API token is needed. Rising Repos rate limits `/api/` per IP
+   (see [Rising Repos](#rising-repos-first-source)); each uncached page view is one request.
 5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,
    Astro or React for pages). Also the JSON API's shape and versioning. The homepage and shared
    layout are server-rendered strings in `src/pages.ts`; design tokens (colors, type, spacing as
    CSS custom properties, light and dark) and reusable components (`.card`, `.badge`, `.tag`,
    `.button`, `.field-*`) live in `public/styles.css`. The results-page design is decided (above,
    "Results page design") and can be viewed with sample data at the dev-only `/__preview` routes
-   (README "Design previews"); still open: wiring it into the production repo page.
+   (README "Design previews"); it is wired into the production repo page.
 6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
    `/<owner>/<repo>` instead of 404.
 7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow
@@ -252,7 +325,8 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
 9. **`workers.dev`.** (`www` is decided, above.) The `*.workers.dev` URL is currently left
    disabled by wrangler's default when routes are set. Still open: whether to state
    `"workers_dev": false` explicitly, or enable it (or preview URLs) for testing.
-10. **Observability.** Workers Logs / analytics settings.
-11. **Evals / regression suite.** What to add beyond `npm run check` once the site has real
-    features (for example recorded-fixture tests per ranking source, end-to-end page checks),
-    and when it becomes a merge gate.
+10. **Observability.** Workers Logs / analytics settings. Source failures are shown on the
+    page but not logged yet.
+11. **Evals / regression suite.** Recorded-fixture tests per source and end-to-end repo-page
+    tests now run in `npm run check` (so they gate every merge). Still open: what else to
+    add, and whether live contract checks (`npm run contract:risingrepos`) run on a schedule.

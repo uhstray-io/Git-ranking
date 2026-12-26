@@ -12,6 +12,13 @@ Notation:
   - **Not viable**: dead, blocked, or forbidden.
 - `unverified:` marks a claim I could not confirm from a primary source, with the reason.
 
+**Addendum (2026-12-26): Rising Repos.** This survey left out [Rising Repos](https://risingrepos.com/),
+the user's own site: daily boards of GitHub repositories gaining stars faster than their own pace
+predicts. It has a per-repo lookup (**Y**, `GET /api/repo/<owner>/<name>?format=json`, no auth;
+404 when the repo was on no board), states no data license, and is **Easy**. It was added as Git
+Ranking's first source; details in
+[architecture.md, "Rising Repos"](../architecture.md#rising-repos-first-source).
+
 ---
 
 ## 1. Summary table

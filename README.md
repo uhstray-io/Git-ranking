@@ -12,8 +12,8 @@ https://gitranking.com/<owner>/<repo>
 Git Ranking shows the external websites and lists that rank GitHub repositories, and where that
 repository sits on each one.
 
-> **Status:** early scaffold. The site routes and validates `/<owner>/<repo>` and returns a
-> placeholder page. No ranking sources are connected yet. See
+> **Status:** early preview. `/<owner>/<repo>` shows the repository's results page with one
+> ranking source connected so far, [Rising Repos](https://risingrepos.com/). More are coming. See
 > [docs/architecture.md](docs/architecture.md) for the design and open decisions.
 
 ## Quickstart

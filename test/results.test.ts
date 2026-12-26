@@ -97,7 +97,7 @@ describe("renderResultsPage", () => {
 
     it("keeps the Preview badge and the coming-soon footer", () => {
       expect(html).toContain('<span class="badge badge-soon">Preview</span>');
-      expect(html).toContain("Rankings are coming soon");
+      expect(html).toContain("More ranking sources are coming soon.");
     });
 
     it("shows the repository header with a GitHub link", () => {

@@ -30,7 +30,7 @@ function expectSafeHtml(body: string): void {
   expect(body).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/i);
   expect(body).not.toContain("Sample data");
   expect(body).toContain('<span class="badge badge-soon">Preview</span>');
-  expect(body).toContain("Rankings are coming soon.");
+  expect(body).toContain("More ranking sources are coming soon.");
   expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
 }
 

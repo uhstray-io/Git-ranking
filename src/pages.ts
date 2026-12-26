@@ -56,7 +56,7 @@ ${body}
 </main>
 <footer class="site-footer">
 <div class="container site-footer-inner">
-<p class="footer-about"><strong>About ${SITE_NAME}.</strong> An independent project that will gather where a GitHub repository appears on public ranking sites and lists, and credit each one. Rankings are coming soon.</p>
+<p class="footer-about"><strong>About ${SITE_NAME}.</strong> An independent project that will gather where a GitHub repository appears on public ranking sites and lists, and credit each one. More ranking sources are coming soon.</p>
 <p class="footer-legal">Not affiliated with or endorsed by GitHub. Rankings belong to the sites that publish them.</p>
 </div>
 </footer>

@@ -48,8 +48,9 @@ Worker: src/index.ts  handleRequest()
         queries every RankingSource concurrently; one failing source becomes an
         "error" outcome with a visitor-safe message instead of failing the page. A source
         still running at the deadline becomes "<name> did not answer in time."
-        Today: Rising Repos, EvanLi/Github-Ranking, Star History, LibHunt, OpenSSF
-        Scorecard, Ecosyste.ms Awesome (see "Rising Repos" and "External sources" below)
+        Today: Rising Repos, EvanLi/Github-Ranking, Star History, OpenSSF Scorecard,
+        Ecosyste.ms Awesome (see "Rising Repos" and "External sources" below; LibHunt is
+        integrated but not registered)
       b. resolveRepo(repo, { token: env.GITHUB_TOKEN, app, ... })   src/github-api.ts
         app = appCredential(env, installationTokens, ...)            src/github-app.ts
         no credential → "unchecked" at once, no I/O (Phase 1). Otherwise the identity cache,
@@ -265,11 +266,20 @@ messages ("<name> is limiting requests right now (HTTP 429)."). Errors are never
 were re-checked live on 2026-12-26 with a few requests per site; each file's header comment
 cites them.
 
+**LibHunt is integrated but disabled.** In production (version b9c081af, 2026-12-26) LibHunt
+answered HTTP 403 to every request from the Worker, so every page showed an "Unavailable"
+LibHunt card; the same request from a home machine got 200. That is LibHunt's own access
+control, so it is not worked around (no other User-Agent, headers, proxies or routes). The
+user took LibHunt off the live site: it is not in `rankingSources`, so no request goes to
+libhunt.com. `src/rankings/sources/libhunt.ts`, its tests, fixtures and
+`npm run contract:libhunt` stay so it can come back; re-registering it needs the user's OK.
+Four sources are live from this section.
+
 | Source (`id`)                                   | Request (per uncached page)                                                                  | Shown                                                                    | Edge TTL            | License / credit                 |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------- | -------------------------------- |
 | EvanLi/Github-Ranking (`evanli-github-ranking`) | `GET` raw.githubusercontent.com `Data/github-ranking-<day>.csv` (today, else yesterday)      | `rank` metrics: "#22 of 100 · Most stars on GitHub", forks, per language | 6 h, one fixed key  | MIT, "Data from …"               |
 | Star History (`star-history`)                   | `GET https://www.star-history.com/<owner>/<repo>/` (lowercased), head only, until `</title>` | presence "Has a Star History page" and a link; never its rank number     | 1 day               | not stated; credited by name     |
-| LibHunt (`libhunt`)                             | `HEAD https://www.libhunt.com/r/<owner>/<repo>`                                              | presence "Tracked on LibHunt" and a link                                 | 1 day               | CC BY-SA 4.0, attribution        |
+| LibHunt (`libhunt`), **disabled** (403, above)  | `HEAD https://www.libhunt.com/r/<owner>/<repo>`                                              | presence "Tracked on LibHunt" and a link                                 | 1 day               | CC BY-SA 4.0, attribution        |
 | OpenSSF Scorecard (`openssf-scorecard`)         | `GET https://api.scorecard.dev/projects/github.com/<owner>/<repo>` (exact case)              | `score` out of 10, dated by the scan; link to the Scorecard viewer       | 1 day (weekly data) | CDLA-Permissive-2.0, attribution |
 | Ecosyste.ms Awesome (`awesome-ecosystems`)      | `GET https://awesome.ecosyste.ms/api/v1/projects/github.com%2F<o>%2F<r>/lists?per_page=1`    | presence "In at least one awesome list", the most-starred list, a link   | 1 day               | CC BY-SA 4.0, attribution        |
 
@@ -301,11 +311,11 @@ cites them.
 
 `ranksRepo` (`src/outcome.ts`): a source ranks a repo when its card has a `rank` or
 `percentile` metric. Presence, membership, score and count cards ("listed or scored") render
-as cards, but never make a page `ranked` (indexable): a repo only Star History, LibHunt,
-Scorecard or ecosyste.ms know keeps the not-ranked (or unverified) outcome, with the line
-"N more sources list or score it without ranking it: …" and their cards under "Sources
-checked". The tally and summary count only ranking sources ("Ranked in 1 of 6 sources · 3
-list or score it · 2 not ranked"). Presence metrics (`Metric.presence`) render as "Listed"
+as cards, but never make a page `ranked` (indexable): a repo only Star History, Scorecard or
+ecosyste.ms know keeps the not-ranked (or unverified) outcome, with the line "N more sources
+list or score it without ranking it: …" and their cards under "Sources checked". The tally
+and summary count only ranking sources ("Ranked in 1 of 5 sources · 2 list or score it · 2
+not ranked"). Presence metrics (`Metric.presence`) render as "Listed"
 plus their text and are never "At a glance" tiles.
 
 ### See also
@@ -324,11 +334,11 @@ The Free plan allows 50 subrequests per request, Cache API calls included
 ([limits](https://developers.cloudflare.com/workers/platform/limits/)). Worst case for one
 uncached page, measured by `test/external-sources-page.test.ts` (GitHub App with a 401 and a
 re-mint, a rename 301, a low budget recorded, every source missing its cache, EvanLi's file
-for today not out yet): **31** = 12 fetches (2 mints, 3 GitHub API calls, 7 source requests)
-
-- 9 cache matches (page, identity, App budget, 6 sources) + 10 cache puts (6 sources, 2
-  identity entries, budget, page). A 401 on the rename target instead could add one more API
-  call (32). A page-cache hit costs 1. Each new source adds up to 3 (match, fetch, put).
+for today not out yet), with the five registered sources: **28** = 11 fetches (2 mints, 3
+GitHub API calls, 6 source requests), plus 8 cache matches (page, identity, App budget, 5
+sources), plus 9 cache puts (5 sources, 2 identity entries, budget, page). A 401 on the
+rename target instead could add one more API call (29). A page-cache hit costs 1. Each new
+source adds up to 3 (match, fetch, put); re-registering LibHunt would bring back 31.
 
 ## Configuration
 
@@ -600,7 +610,8 @@ a GitHub credit line).
 ## Open decisions
 
 1. **Ranking sources.** Connected: Rising Repos, EvanLi/Github-Ranking, Star History,
-   LibHunt, OpenSSF Scorecard and Ecosyste.ms Awesome (above). Still open: further sources;
+   OpenSSF Scorecard and Ecosyste.ms Awesome (above); LibHunt is integrated but disabled
+   (HTTP 403 to the Worker; back only with the user's OK). Still open: further sources;
    fetching github.com/trending (link only until the user decides); asking Star History
    before showing its rank number.
 2. **Fetching model.** Scheduled crawls of list-only sources run in GitHub Actions (decided,

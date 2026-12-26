@@ -13,11 +13,11 @@ Git Ranking shows the external websites and lists that rank GitHub repositories,
 repository sits on each one.
 
 > **Status:** early preview. `/<owner>/<repo>` shows the repository's results page, checked
-> live against six sources: [Rising Repos](https://risingrepos.com/),
+> live against five sources: [Rising Repos](https://risingrepos.com/),
 > [EvanLi/Github-Ranking](https://github.com/EvanLi/Github-Ranking) (positions), and
-> [Star History](https://www.star-history.com/), [LibHunt](https://www.libhunt.com/),
-> [OpenSSF Scorecard](https://scorecard.dev/) and
-> [Ecosyste.ms Awesome](https://awesome.ecosyste.ms/) (listed or scored, not ranked). See
+> [Star History](https://www.star-history.com/), [OpenSSF Scorecard](https://scorecard.dev/)
+> and [Ecosyste.ms Awesome](https://awesome.ecosyste.ms/) (listed or scored, not ranked).
+> LibHunt is integrated but disabled (it answers HTTP 403 to the Worker). See
 > [docs/architecture.md](docs/architecture.md) for the design and open decisions.
 
 ## Quickstart

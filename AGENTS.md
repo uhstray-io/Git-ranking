@@ -11,10 +11,11 @@ Canonical instructions for AI coding agents (and humans) working in this reposit
 GitHub repositories, and where that repo sits on each.
 
 Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
-validation work, and **six sources are connected**, each looked up live per request with an edge
-cache: Rising Repos (owned by the user) and EvanLi/Github-Ranking rank repos; Star History,
-LibHunt, OpenSSF Scorecard and Ecosyste.ms Awesome list or score them (a page is "ranked" only
-on a position, `ranksRepo` in `src/outcome.ts`). Every valid `/<owner>/<repo>` gets a page: ranked,
+validation work, and **five sources are connected**, each looked up live per request with an
+edge cache: Rising Repos (owned by the user) and EvanLi/Github-Ranking rank repos; Star History,
+OpenSSF Scorecard and Ecosyste.ms Awesome list or score them (a page is "ranked" only on a
+position, `ranksRepo` in `src/outcome.ts`). LibHunt is integrated but disabled (403 to the
+Worker). Every valid `/<owner>/<repo>` gets a page: ranked,
 "not ranked yet", "couldn't be checked", a 404 or a 301 to GitHub's name (Phases 1 and 2 of
 [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) are done). Phase 2 is active in
 production: since 2026-12-26 the Worker calls GitHub as the site's GitHub App
@@ -57,7 +58,7 @@ src/
   html.ts               escapeHtml()
   rankings/
     types.ts            RankingSource contract, RankingLookup/RankingOutcome, ResponseCache
-    registry.ts         rankingSources (the six below) and lookupAll() (failure isolation)
+    registry.ts         rankingSources (the five below) and lookupAll() (failure isolation)
     errors.ts           SourceUnavailableError (visitor-safe reason) and the generic message
     cache.ts            Edge cache of upstream answers (TTL from Cache-Control, else 1 hour)
     upstream.ts         One upstream request (User-Agent, timeout, manual redirects), bounded
@@ -66,7 +67,7 @@ src/
       risingrepos.ts    Rising Repos: /api/repo lookup, parser, metrics mapping
       evanli.ts         EvanLi/Github-Ranking: daily top-100 CSV, ranks per list
       starhistory.ts    Star History: has a repo page (presence; never its rank number)
-      libhunt.ts        LibHunt: tracked or not (HEAD)
+      libhunt.ts        LibHunt: tracked or not (HEAD); not registered (403 to the Worker)
       scorecard.ts      OpenSSF Scorecard: score out of 10
       awesome.ts        Ecosyste.ms Awesome: in at least one awesome list (read-only /lists)
   results/              Results page (live repo page and previews)
@@ -231,6 +232,8 @@ rules in them; agents still never store secrets themselves.
   code, tests or probes, and never send an email address (no polite pool).
 - **Star History:** show presence and a link only, never its rank number, until the user has
   asked Star History.
+- **LibHunt:** disabled (HTTP 403 to the Worker since 2026-12-26); never re-register it in
+  `rankingSources` without the user's OK, and never work around the 403.
 - **Subrequests:** an uncached page must stay under about 40 subrequests (Free plan: 50, Cache
   API calls included); `test/external-sources-page.test.ts` counts the worst case. Each source
   costs up to 3 (cache match, fetch, put).

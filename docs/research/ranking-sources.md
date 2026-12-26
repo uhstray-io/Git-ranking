@@ -31,7 +31,9 @@ the same day with a few requests per site. Details in
   about 1 ms of CPU in workerd (measured locally; first parse up to 3 ms).
 - **Star History:** presence only (`GET /<owner>/<repo>/`, lowercased; the `<title>` tells a
   page from a soft 404, which other casing gets). The rank number is not shown.
-- **LibHunt:** presence only, by `HEAD /r/<owner>/<repo>` (200 or 404, no body).
+- **LibHunt:** presence only, by `HEAD /r/<owner>/<repo>` (200 or 404, no body). Disabled the
+  same day: it answers HTTP 403 to every request from the Worker (200 from a home machine), so
+  the user took it off the live site; the code stays.
 - **OpenSSF Scorecard:** the aggregate score per repo; not rename-aware, case-sensitive.
 - **awesome.ecosyste.ms:** presence via the read-only `/projects/<slug>/lists?per_page=1`
   (a lookup-created record has no lists; no total count is given, so "at least one list").

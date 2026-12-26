@@ -1,5 +1,6 @@
 import type { RepoRef } from "../github";
 import { SourceUnavailableError, unavailableMessage } from "./errors";
+import { awesomeEcosystems } from "./sources/awesome";
 import { libHunt } from "./sources/libhunt";
 import { risingRepos } from "./sources/risingrepos";
 import { scorecard } from "./sources/scorecard";
@@ -24,6 +25,7 @@ export const rankingSources: readonly RankingSource[] = [
   starHistory,
   libHunt,
   scorecard,
+  awesomeEcosystems,
 ];
 
 /** A source's public metadata: everything but `lookup`, safe to serialize. */

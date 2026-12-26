@@ -1,0 +1,15 @@
+{
+  "note": "A repository ecosyste.ms has no displayable lists for (never looked up): 404 with a small JSON body. A project record created by a lookup alone answers the same 404 here (checked for octocat/gr-nonexistent-probe-1, a stray record from earlier research). Body verbatim. Headers: content and caching only.",
+  "recordedAt": "2026-12-26T10:12:00Z",
+  "request": {
+    "url": "https://awesome.ecosyste.ms/api/v1/projects/github.com%2Foctocat%2Fgr-never-looked-up-zz9/lists?per_page=1"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=86400, stale-while-revalidate=3600"
+    },
+    "body": "{\"error\":\"not found\"}"
+  }
+}

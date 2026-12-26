@@ -46,6 +46,7 @@ describe("ranking registry", () => {
       "star-history",
       "libhunt",
       "openssf-scorecard",
+      "awesome-ecosystems",
     ]);
   });
 

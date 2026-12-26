@@ -46,11 +46,11 @@ export function toSourceResult(outcome: RankingOutcome): SourceResult {
   }
 }
 
-/** "Only 1 ranking source is connected so far; more are coming." */
+/** "1 source is connected so far; more are coming." */
 export function coverageNote(sourceCount: number): string {
   return sourceCount === 1
-    ? "Only 1 ranking source is connected so far; more are coming."
-    : `${String(sourceCount)} ranking sources are connected so far; more are coming.`;
+    ? "1 source is connected so far; more are coming."
+    : `${String(sourceCount)} sources are connected so far; more are coming.`;
 }
 
 /**

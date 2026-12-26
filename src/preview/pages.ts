@@ -18,7 +18,7 @@ export function renderPreviewIndex(variants: readonly PreviewVariant[]): string 
   const items = variants
     .map(
       (v) =>
-        `<li><a class="preview-link" href="${escapeHtml(previewResultsPath(v))}"><span class="preview-link-title">${escapeHtml(v.title)}</span><code class="preview-link-path">${escapeHtml(previewResultsPath(v))}</code><span class="preview-link-description">${escapeHtml(v.description)}</span></a></li>`,
+        `<li><a class="preview-link" href="${escapeHtml(previewResultsPath(v))}"><span class="preview-link-title">${escapeHtml(v.title)} <span class="example-arrow" aria-hidden="true">&rarr;</span></span><code class="preview-link-path">${escapeHtml(previewResultsPath(v))}</code><span class="preview-link-description">${escapeHtml(v.description)}</span></a></li>`,
     )
     .join("\n");
   return layout(
@@ -27,12 +27,12 @@ export function renderPreviewIndex(variants: readonly PreviewVariant[]): string 
 <section class="page-head" aria-labelledby="preview-title">
 <p class="smallcaps">Dev only</p>
 <h1 id="preview-title">Design previews</h1>
-<p class="page-lede">Mockups of the repository results page with sample data. These pages exist only when <code>PREVIEW_ROUTES</code> is <code>"true"</code>; on the live site they return 404.</p>
+<p class="page-lede">Sample-data previews of every repository page state. Enabled only when <code>PREVIEW_ROUTES</code> is <code>"true"</code>; production returns 404.</p>
 </section>
 <section class="section" aria-labelledby="variants-title">
 <div class="section-head">
 <h2 id="variants-title">Results page</h2>
-<p>One variant per state the page has to show.</p>
+<p>Every layout state the page renders.</p>
 </div>
 <ul class="preview-list" role="list">
 ${items}

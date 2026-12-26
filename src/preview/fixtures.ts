@@ -11,6 +11,7 @@
  */
 import type { ResultsPageModel, SourceInfo, SourceResult } from "../results/model";
 import { GITHUB_STAR_RANK_SOURCE_ID } from "../results/rules";
+import { seeAlsoLinks } from "../results/see-also";
 
 /** Fixed "now" for every sample page, so ages and staleness are stable. */
 const GENERATED_AT = "2026-12-24T12:00:00Z";
@@ -270,6 +271,7 @@ const popular: ResultsPageModel = {
       freshness: { asOf: "2026-01-06T00:00:00Z" },
     },
   ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "stellar-ui" }, "JavaScript"),
 };
 
 const small: ResultsPageModel = {
@@ -320,6 +322,7 @@ const small: ResultsPageModel = {
     // A monthly source, last crawled earlier in the month: the "checked" line lists each date.
     unranked(S.openDigger, MEASURED.openDigger, "2026-12-02T00:00:00Z"),
   ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "tiny-toml" }, "Rust"),
 };
 
 const none: ResultsPageModel = {
@@ -339,6 +342,7 @@ const none: ResultsPageModel = {
     unranked(S.bestOf, MEASURED.bestOf),
     unranked(S.openDigger, MEASURED.openDigger),
   ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "new-project" }),
 };
 
 const states: ResultsPageModel = {
@@ -393,6 +397,112 @@ const states: ResultsPageModel = {
     },
     unranked(S.evanLi, MEASURED.evanLi),
   ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "mixed-states" }, "Python"),
+};
+
+const single: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "fast-csv",
+    verified: true,
+    description: "A fictional streaming CSV parser in Go, ranked by one source.",
+    language: "Go",
+    stars: 12_480,
+    topics: ["csv", "go", "streaming"],
+  },
+  results: [
+    {
+      source: S.evanLi,
+      measured: MEASURED.evanLi,
+      status: "ranked",
+      metrics: [{ kind: "rank", rank: 64, outOf: 100, scope: { kind: "language", label: "Go" } }],
+      freshness: { asOf: "2026-12-24T00:00:00Z" },
+      entryUrl: "https://github.com/EvanLi/Github-Ranking/tree/master/Top100",
+    },
+    unranked(S.awesome, MEASURED.awesome),
+    unranked(S.scorecard, MEASURED.scorecard),
+    unranked(S.openDigger, MEASURED.openDigger),
+  ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "fast-csv" }, "Go"),
+};
+
+const notRankedListed: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "quiet-crypto",
+    verified: true,
+    description:
+      "A fictional audited cryptography library, listed and scored without a position rank.",
+    language: "Rust",
+    stars: 1_940,
+    topics: ["cryptography", "security", "rust"],
+  },
+  results: [
+    {
+      source: S.scorecard,
+      measured: MEASURED.scorecard,
+      status: "ranked",
+      metrics: [{ kind: "score", value: 8.6, max: 10, label: "Scorecard score" }],
+      freshness: { asOf: "2026-12-22T00:00:00Z" },
+      entryUrl: "https://scorecard.dev/viewer/?uri=github.com/sample-org/quiet-crypto",
+    },
+    {
+      source: S.awesome,
+      measured: MEASURED.awesome,
+      status: "ranked",
+      metrics: [
+        {
+          kind: "membership",
+          count: 1,
+          noun: "awesome lists",
+          presence: "In at least one awesome list",
+          items: [{ name: "awesome-rust", detail: "52k stars" }],
+        },
+      ],
+      freshness: { asOf: "2026-12-23T18:00:00Z" },
+      entryUrl: "https://awesome.ecosyste.ms/",
+    },
+    unranked(S.evanLi, MEASURED.evanLi),
+    unranked(S.bestOf, MEASURED.bestOf),
+  ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "quiet-crypto" }, "Rust"),
+};
+
+const unavailable: ResultsPageModel = {
+  sample: true,
+  generatedAt: GENERATED_AT,
+  repo: {
+    owner: "sample-org",
+    repo: "unreachable-demo",
+    description: "A fictional repository used to preview when no source can be reached.",
+    language: "TypeScript",
+    stars: 520,
+  },
+  results: [
+    {
+      source: S.evanLi,
+      measured: MEASURED.evanLi,
+      status: "error",
+      message: "EvanLi/Github-Ranking did not answer in time.",
+    },
+    {
+      source: S.scorecard,
+      measured: MEASURED.scorecard,
+      status: "error",
+      message: "OpenSSF Scorecard is having trouble right now (HTTP 503).",
+    },
+    {
+      source: S.awesome,
+      measured: MEASURED.awesome,
+      status: "error",
+      message: "awesome.ecosyste.ms could not be reached right now.",
+    },
+  ],
+  seeAlso: seeAlsoLinks({ owner: "sample-org", repo: "unreachable-demo" }, "TypeScript"),
 };
 
 export interface PreviewVariant {
@@ -430,6 +540,27 @@ export const PREVIEW_VARIANTS: readonly PreviewVariant[] = [
     description:
       "Ranked, stale data (derived from the cadence), unavailable (error), still checking, and not ranked.",
     model: states,
+  },
+  {
+    id: "single",
+    title: "Single ranking",
+    description:
+      "Ranked by one source with three unranked: tests the single-tile At a glance layout.",
+    model: single,
+  },
+  {
+    id: "not-ranked-listed",
+    title: "Not ranked, but listed and scored",
+    description:
+      "Verified repository with no position rank, scored by OpenSSF Scorecard and listed on awesome.ecosyste.ms.",
+    model: notRankedListed,
+  },
+  {
+    id: "unavailable",
+    title: "All sources unavailable",
+    description:
+      "Every source failed to respond: tests the unavailable outcome, Try again link and error copy.",
+    model: unavailable,
   },
 ];
 

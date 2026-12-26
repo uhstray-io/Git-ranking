@@ -24,9 +24,10 @@ import type { ResponseCache } from "./rankings/types";
  * page markup changed so that a stored page would not match the current public/styles.css
  * ("2": the Broadsheet redesign; "3": Phase 2, GitHub identity, redirects and the 404 page;
  * "4": the external sources, "ranked" meaning a position, and the "See also" links; "5": LibHunt
- * taken off, so stored pages with its "Unavailable" card stop being served).
+ * taken off, so stored pages with its "Unavailable" card stop being served; "6": the Clarity
+ * simplicity & affordance redesign).
  */
-export const PAGE_CACHE_VERSION = "5";
+export const PAGE_CACHE_VERSION = "6";
 
 export type Representation = "html" | "json";
 

@@ -153,11 +153,16 @@ in `wrangler.jsonc`; CI passes it as `CLOUDFLARE_ACCOUNT_ID`.
 ## GitHub token
 
 Repo pages can ask the GitHub API whether a repository exists, under which name, and for its
-description, stars and archived state. That needs a GitHub token stored as the Worker secret
-`GITHUB_TOKEN`. Without it the site works as before: no GitHub calls, and pages where no source
-ranks the repository say "We haven’t confirmed that github.com/<owner>/<repo> exists". With it,
-renamed or differently cased names get a 301 to GitHub's name, names GitHub doesn't know get a
-404, and real repositories that no source ranks get the plain "not ranked yet" page.
+description, stars and archived state. That needs GitHub credentials: the site's
+[GitHub App](#github-app) (active since 2026-12-26, preferred) or a personal access token stored
+as the Worker secret `GITHUB_TOKEN`. **The token is now a fallback only**: the Worker uses it
+when the App's secrets are missing or malformed, or for a minute after the App failed to get a
+token. Removing it (and revoking the token on GitHub) is an open decision for the maintainer
+([plan §11.3](docs/plans/every-repo-page.md#113-github-app-as-built)). Without any credentials
+the site works as before: no GitHub calls, and pages where no source ranks the repository say
+"We haven’t confirmed that github.com/<owner>/<repo> exists". With credentials, renamed or
+differently cased names get a 301 to GitHub's name, names GitHub doesn't know get a 404, and
+real repositories that no source ranks get the plain "not ranked yet" page.
 
 Agents never create or store this token. The steps below are for the maintainer.
 
@@ -195,14 +200,17 @@ Agents never create or store this token. The steps below are for the maintainer.
    `wrangler.jsonc` (`git-ranking`), and "creates a new version of the Worker and deploys it
    immediately" (https://developers.cloudflare.com/workers/configuration/secrets/): the code
    already deployed starts using the secret at once, without a push. Later deploys from CI keep
-   it ("Secrets are never deleted by a deployment"). The order doesn't matter: code without the
-   secret, or the secret without the code, both behave as before. `account_id` is not in
+   it ("Secrets are never deleted by a deployment"). Code without the secret, or the secret
+   without the code, both behave as before; still, push pending code first, so the secret's new
+   version is built from the latest code (see the dashboard note below). `account_id` is not in
    `wrangler.jsonc`; unverified: if your login can see several accounts, Wrangler asks which
    one, or set `$env:CLOUDFLARE_ACCOUNT_ID` first.
 
    Or in the dashboard: **Workers & Pages** > `git-ranking` > **Settings** > **Variables and
-   Secrets** > **Add**; choose type **Secret**, enter **Variable name** `GITHUB_TOKEN` and the
-   token as **Value**, then select **Deploy** (this also deploys a new version at once).
+   Secrets** > **Add**; choose type **Secret** (never a plain-text variable: see
+   [GitHub App](#github-app) step 4), enter **Variable name** `GITHUB_TOKEN` and the token as
+   **Value**, then select **Deploy** (this also deploys a new version at once). Open or reload
+   that page only after the latest push has deployed.
 
    To replace an expired token, create a new one and run `npx wrangler secret put GITHUB_TOKEN`
    again. To turn the GitHub lookups off, `npx wrangler secret delete GITHUB_TOKEN`.
@@ -237,9 +245,9 @@ Agents never create or store this token. The steps below are for the maintainer.
 
 ## GitHub App
 
-The same GitHub lookups can run as the site's own **GitHub App** (`git-ranking-site`) instead
-of your personal token, so they use the App installation's allowance and not your personal
-5,000 requests an hour. The Worker uses the App when all three secrets below are set and
+The GitHub lookups run as the site's own **GitHub App** (`git-ranking-site`) instead of your
+personal token, so they use the App installation's allowance and not your personal 5,000
+requests an hour. The Worker uses the App when all three secrets below are set and
 well-formed; otherwise it falls back to `GITHUB_TOKEN`, and without either it makes no GitHub
 calls (as before). If the App cannot get a token (bad key, GitHub down), the Worker waits a
 minute before trying again and uses `GITHUB_TOKEN` meanwhile, if set.
@@ -250,16 +258,33 @@ minute before trying again and uses `GITHUB_TOKEN` meanwhile, if set.
 | `GITHUB_APP_INSTALLATION_ID` | The numeric id of the App's installation on your account                                                |
 | `GITHUB_APP_PRIVATE_KEY`     | The App's private key: the whole `.pem` file GitHub downloads                                           |
 
+**Status:** active since 2026-12-26. The App code was deployed that day (CI run 51925577770,
+version `71ee8edf-79a7-4cda-80f7-81e745649ca5`) and the three secrets were stored afterwards.
+In a live check (09:12–09:13 UTC), 23 uncached GitHub lookups by the site left the
+maintainer's personal rate-limit counter unchanged, so the site calls GitHub as the App, not
+with `GITHUB_TOKEN`, and the App's allowance is separate. The App installation's own usage was
+not measured, and `npm run contract:github-app` has not been run with real credentials. Details
+and the open follow-ups: [plan §11.3](docs/plans/every-repo-page.md#113-github-app-as-built).
+
 Agents never create, read or store these. The steps below are for the maintainer.
 
 1. **Register and install the App.** Done: `git-ranking-site`, on your personal account,
    installed with no repository permissions and no selected repositories. GitHub's docs say "The
    app will always have at least read-only access to all public repositories on GitHub"
    (https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), which is
-   all the site reads. Settings to confirm (to be completed from the research notes):
-   - Permissions: none.
-   - Webhook: inactive.
-   - Where it can be installed: only on this account.
+   all the site reads. The repos API page adds that `GET /repos/{owner}/{repo}` "can be used
+   without authentication or the aforementioned permissions if only public resources are
+   requested" (https://docs.github.com/en/rest/repos/repos?apiVersion=2026-03-10#get-a-repository).
+   The registration and installation settings:
+   - **GitHub App name:** `git-ranking-site`.
+   - **Homepage URL:** unverified: `https://gitranking.com`.
+   - **Callback URL:** none (unverified).
+   - **Request user authorization (OAuth) during installation:** off (unverified).
+   - **Enable Device Flow:** off (unverified).
+   - **Webhook:** inactive.
+   - **Permissions:** none (no repository permissions).
+   - **Where can this GitHub App be installed?:** only on this account.
+   - **Installed:** on your personal account, with no repositories selected.
 
 2. **Find the ids.**
    - Client ID and App ID: on the App's settings page (**Settings** > **Developer settings** >
@@ -274,8 +299,23 @@ Agents never create, read or store these. The steps below are for the maintainer
    reads that format as it is (and PKCS#8 too).
 
 4. **Push the code first**, then store the secrets. Each `wrangler secret put` (and each save
-   in the dashboard) deploys a new version of the Worker at once, using the code already
-   deployed. In PowerShell, from a checkout of this repository:
+   or delete in the dashboard) deploys a new version of the Worker at once, using the code
+   already deployed.
+
+   **All three must be type Secret**, never plain-text variables, and so must `GITHUB_TOKEN`.
+   Besides hiding the value, this keeps it: Wrangler's config schema
+   (`node_modules/wrangler/config-schema.json`, `keep_vars`) says "If you change your vars in
+   the dashboard, wrangler _will_ override/delete them on its next deploy". `wrangler.jsonc` has
+   no `keep_vars`, and every push to `main` runs `wrangler deploy`, so a dashboard variable
+   disappears on the next push. Secrets survive it (a CI redeploy kept `GITHUB_TOKEN`).
+   `wrangler secret put` always stores a Secret; in the dashboard, pick type **Secret**.
+
+   In the dashboard, keep this order: **push, wait for the deploy, reload the Variables and
+   Secrets page, then save.** A form opened before a push and saved after it deploys a new
+   version from the code the form was opened with, which rolls production back. This happened
+   on 2026-12-26 and was fixed by rerunning CI's deploy job.
+
+   In PowerShell, from a checkout of this repository:
 
    ```powershell
    npx wrangler login                                  # once
@@ -292,8 +332,8 @@ Agents never create, read or store these. The steps below are for the maintainer
    whitespace (not checked by this branch's author). Pasting the key into the dashboard
    (**Workers & Pages** > `git-ranking` > **Settings** > **Variables and Secrets**) also works:
    whether the form keeps the line breaks is unverified, and the Worker reads the key either
-   way (line breaks, spaces, `\n` escapes or none). **Reload the dashboard form after any push
-   before saving**, so the save does not start from an outdated version.
+   way (line breaks, spaces, `\n` escapes or none). In the dashboard, keep the order above:
+   push, reload the page, then save.
 
    Then keep the `.pem` somewhere safe (a password manager) or delete it; never commit it.
 

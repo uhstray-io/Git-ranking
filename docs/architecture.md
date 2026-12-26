@@ -5,9 +5,11 @@ This document describes the intended shape. Anything under
 [Open decisions](#open-decisions) is deliberately not implemented yet. How every repository
 gets a page is planned in [plans/every-repo-page.md](plans/every-repo-page.md); Phases 1 and 2
 are implemented (see [Repo page outcomes](#repo-page-outcomes)). Phase 2 (GitHub identity) is
-active only once GitHub credentials exist: the GitHub App's three `GITHUB_APP_*` secrets
-(README "GitHub App", preferred) or the `GITHUB_TOKEN` secret (README "GitHub token"); without
-either every page behaves as in Phase 1.
+active in production since 2026-12-26 with the GitHub App's three `GITHUB_APP_*` secrets
+(README "GitHub App"), with the `GITHUB_TOKEN` secret (README "GitHub token") kept as a
+fallback only; rollout, verification and open follow-ups are in
+[plan §11.3](plans/every-repo-page.md#113-github-app-as-built). Without either credential every
+page behaves as in Phase 1.
 
 ## Request flow
 
@@ -272,7 +274,10 @@ rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers 
   loading undeclared `.dev.vars` keys, and its docs say to type optional secrets in "your own
   interface that extends your generated `Env`"
   (https://developers.cloudflare.com/workers/configuration/secrets/). So
-  `worker-configuration.d.ts` does not mention them.
+  `worker-configuration.d.ts` does not mention them. In the dashboard they must be type
+  Secret, never plain-text variables: `wrangler.jsonc` has no `keep_vars`, so each
+  `wrangler deploy` deletes dashboard vars, while secrets survive it (README "GitHub App",
+  step 4).
 
 ## Deployment
 
@@ -366,7 +371,7 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   "N source(s) live" with N = `rankingSources.length` (`liveSourcesLabel`, `src/pages.ts`).
   The homepage shows the hub → ranking swap as a proofreader's correction.
 - **First source:** Rising Repos, looked up live per request with the Cache API (see
-  [Rising Repos](#rising-repos-first-source)). With a GitHub token the repo header also shows
+  [Rising Repos](#rising-repos-first-source)). With GitHub credentials the repo header also shows
   GitHub's description, stars and an "Archived" tag (see [GitHub identity](#github-identity));
   without one, owner/repo and "View on GitHub" only.
 
@@ -482,7 +487,11 @@ lookup, raced against the page deadline, no retries.
 `src/github-app.ts`. When `GITHUB_APP_ID` (Client ID or App ID), `GITHUB_APP_INSTALLATION_ID`
 and `GITHUB_APP_PRIVATE_KEY` are all set and well-formed, GitHub is asked with an
 installation token of the site's App (`git-ranking-site`, installed with no permissions; every
-App can read public repositories). Partial or malformed App secrets are ignored.
+App can read public repositories). Partial or malformed App secrets are ignored. Active in
+production since 2026-12-26, with `GITHUB_TOKEN` as fallback only; see
+[plan §11.3](plans/every-repo-page.md#113-github-app-as-built) ("Rolled out") for the
+verification, its limits and the open follow-ups (removing `GITHUB_TOKEN`, the budget cutoff,
+a GitHub credit line).
 
 - **Key:** PKCS#1 (`BEGIN RSA PRIVATE KEY`, what GitHub downloads) is wrapped in a PKCS#8
   envelope with the rsaEncryption AlgorithmIdentifier, since Web Crypto imports only
@@ -529,9 +538,9 @@ App can read public repositories). Partial or malformed App secrets are ignored.
    (README "Design previews"); it is wired into the production repo page.
 6. **Deep GitHub paths.** Decided (plan D3): 301 to `/<owner>/<repo>`, see
    [Path rules](#path-rules).
-7. **Name canonicalization.** Decided (plan D4): with a GitHub token, a 301 to GitHub's
-   `full_name` (casing and renames); without one, `rel=canonical` to the source-listed
-   spelling.
+7. **Name canonicalization.** Decided (plan D4): with GitHub credentials (the App, or
+   `GITHUB_TOKEN`), a 301 to GitHub's `full_name` (casing and renames); without them,
+   `rel=canonical` to the source-listed spelling.
 8. **Legacy owner names.** The validator applies GitHub's current signup rules. If older
    accounts exist that break them (for example with consecutive hyphens; not verified), their
    pages would 404. Loosen the rule if that turns out to matter.

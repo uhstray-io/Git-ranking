@@ -13,10 +13,12 @@ GitHub repositories, and where that repo sits on each.
 Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
 validation work, and **one ranking source is connected: Rising Repos** (owned by the user), looked
 up live per request with an edge cache. Every valid `/<owner>/<repo>` gets a page: ranked,
-"not ranked yet", "couldn't be checked" or, with GitHub credentials, a 404 or a 301 to
-GitHub's name (Phases 1 and 2 of [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md)
-are done; Phase 2 is active once the user stores the GitHub App's three `GITHUB_APP_*`
-secrets, preferred, or the `GITHUB_TOKEN` secret). Which further sources
+"not ranked yet", "couldn't be checked", a 404 or a 301 to GitHub's name (Phases 1 and 2 of
+[docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) are done). Phase 2 is active in
+production: since 2026-12-26 the Worker calls GitHub as the site's GitHub App
+(`git-ranking-site`, the three `GITHUB_APP_*` secrets), with the `GITHUB_TOKEN` secret kept as
+a fallback only (rollout and open follow-ups:
+[plan §11.3](docs/plans/every-repo-page.md#113-github-app-as-built)). Which further sources
 to use, how to fetch them, storage for crawled lists and the UI approach are open decisions,
 listed in [docs/architecture.md](docs/architecture.md#open-decisions). Do not pick one of
 those on your own: propose it to the user.
@@ -137,6 +139,14 @@ Phase 1). Tests generate RSA keys at run time with `crypto.subtle`: **never comm
 key file**, not even a test one (secret scanners flag them). `npm run contract:github-app`
 reads the App secrets from the environment or `.dev.vars`, skips without them, and prints
 token lengths only.
+
+All four Worker values (`GITHUB_TOKEN` and the three `GITHUB_APP_*`) must be stored as type
+**Secret**, never as dashboard plain-text variables: `wrangler.jsonc` has no `keep_vars`, so
+the `wrangler deploy` that every push to `main` runs deletes dashboard vars (README "GitHub
+App", step 4). Every secret save or delete deploys a new version from the code the dashboard
+form was opened with, so the order is: push, wait for the deploy, reload the dashboard's
+Variables and Secrets page, then save. When you write instructions for the user, keep both
+rules in them; agents still never store secrets themselves.
 
 ## Conventions
 

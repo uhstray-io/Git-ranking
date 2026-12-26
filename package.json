@@ -22,7 +22,8 @@
     "test:watch": "vitest",
     "check": "npm run types:check && npm run typecheck && npm run lint && npm run format:check && npm run test",
     "contract:risingrepos": "vitest run --config vitest.contract.config.ts test/contract/risingrepos.contract.ts",
-    "contract:github": "vitest run --config vitest.contract.config.ts test/contract/github.contract.ts"
+    "contract:github": "vitest run --config vitest.contract.config.ts test/contract/github.contract.ts",
+    "contract:github-app": "vitest run --config vitest.contract.config.ts --silent=false --reporter=verbose test/contract/github-app.contract.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",

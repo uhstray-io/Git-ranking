@@ -16,19 +16,22 @@
  *     anything else, a timeout, a network error or an unreadable body: unknown. Only a
  *     definite 404 (or a private repository) ever means "not found".
  *
- * Without a token (`GITHUB_TOKEN` unset) nothing here touches the network or the cache: the
- * page behaves exactly as in Phase 1 ("unchecked"). Unauthenticated calls from Workers are not
- * an option: 60 an hour, shared by everyone on the egress IP.
+ * Credentials, per request: a GitHub App installation token (src/github-app.ts) when the App
+ * is configured and a token can be had, else `GITHUB_TOKEN` (a personal access token). With
+ * neither, nothing here touches the network or the cache: the page behaves exactly as in
+ * Phase 1 ("unchecked"). Unauthenticated calls from Workers are not an option: 60 an hour,
+ * shared by everyone on the egress IP. A 401 to an App token drops it and re-mints once.
  *
  * Caching (per data centre, Cache API): found 24 h (renamed: under the old name too), not
  * found 1 h, unknown 5 min. A found entry, with its ETag, is kept for a week, and after its
  * 24 h it is revalidated with `If-None-Match`; a 304 does not count against the primary rate
  * limit when the request is authorized. If revalidation fails, the last known answer is used.
  *
- * Budget guard: the `x-ratelimit-*` headers of each answer are remembered (per data centre)
- * once they show the budget running low. Below BUDGET_LOW_FRACTION of the hourly limit, only
+ * Budget guard: the `x-ratelimit-*` headers of each answer are remembered (per data centre and
+ * per credential kind, so the App's and the personal token's counters never mix) once they
+ * show the budget running low. Below BUDGET_LOW_FRACTION of the hourly limit, only
  * repositories that a source ranks are looked up; at BUDGET_STOP_REMAINING, none until the
- * reset time. The token is sent only to api.github.com and never logged, stored or rendered.
+ * reset time. Tokens are sent only to api.github.com and never logged, stored or rendered.
  *
  * Sources (read 2026-12-26): https://docs.github.com/en/rest/repos/repos#get-a-repository
  * (statuses 200, 301, 403, 404; the response schema),
@@ -510,8 +513,16 @@ export function identityCacheKey(repo: RepoRef): string {
   return `${repoApiUrl(repo)}?gitranking=identity-v1`;
 }
 
-/** Cache key of the per-data-centre budget record. */
-export const BUDGET_CACHE_KEY = `${GITHUB_API_ORIGIN}/rate_limit?gitranking=budget-v1`;
+/** Which credential a call used: the GitHub App installation, or the personal access token. */
+export type CredentialKind = "app" | "pat";
+
+/**
+ * Cache key of the per-data-centre budget record of one credential kind. The App and the
+ * personal token have separate allowances, so their records never share a key.
+ */
+export function budgetCacheKey(kind: CredentialKind): string {
+  return `${GITHUB_API_ORIGIN}/rate_limit?gitranking=budget-v2&cred=${kind}`;
+}
 
 /** A stored identity answer. */
 interface IdentityEntry {
@@ -634,9 +645,12 @@ function isRateBudget(value: unknown): value is RateBudget {
   );
 }
 
-async function readBudget(cache: ResponseCache): Promise<RateBudget | undefined> {
+async function readBudget(
+  cache: ResponseCache,
+  kind: CredentialKind,
+): Promise<RateBudget | undefined> {
   try {
-    const stored = await cache.match(BUDGET_CACHE_KEY);
+    const stored = await cache.match(budgetCacheKey(kind));
     if (stored === undefined) return undefined;
     const json: unknown = JSON.parse(await stored.text());
     return isRateBudget(json) ? json : undefined;
@@ -651,13 +665,14 @@ async function readBudget(cache: ResponseCache): Promise<RateBudget | undefined>
  */
 async function recordBudget(
   cache: ResponseCache,
+  kind: CredentialKind,
   budget: RateBudget,
   nowMs: number,
 ): Promise<void> {
   if (budgetMode(budget, nowMs) === "ok") return;
   const seconds = Math.min(budget.reset - nowMs / 1000, MAX_PAUSE_SECONDS);
   if (seconds <= 0) return;
-  await writeJson(cache, BUDGET_CACHE_KEY, budget, seconds);
+  await writeJson(cache, budgetCacheKey(kind), budget, seconds);
 }
 
 function identityOf(entry: IdentityEntry): RepoIdentity {
@@ -717,10 +732,23 @@ async function storeIdentity(
   }
 }
 
+/**
+ * GitHub App installation tokens for one request (`appCredential` in src/github-app.ts binds
+ * the configuration, the isolate's token store and the request's fetch and clock).
+ */
+export interface AppCredential {
+  /** A usable installation token, or `undefined` when none can be had now. Never throws. */
+  readonly token: () => Promise<string | undefined>;
+  /** GitHub answered 401 to `token`: forget it, so the next `token()` mints a new one. */
+  readonly invalidate: (token: string) => void;
+}
+
 /** Dependencies of `resolveRepo`. */
 export interface IdentityContext {
-  /** `env.GITHUB_TOKEN`. Unset or blank: GitHub is not consulted at all. */
+  /** `env.GITHUB_TOKEN`, the fallback credential. Unset or blank: not used. */
   readonly token: string | undefined;
+  /** The GitHub App, when all its secrets are set and well-formed; preferred over `token`. */
+  readonly app?: AppCredential | undefined;
   readonly publicOrigin: string;
   readonly fetch: typeof fetch;
   readonly cache: ResponseCache;
@@ -743,17 +771,25 @@ export function usableToken(token: string | undefined): string | undefined {
   return /^[\x21-\x7e]+$/.test(trimmed) ? trimmed : undefined;
 }
 
+/** A credential chosen for one lookup. */
+interface Credential {
+  readonly kind: CredentialKind;
+  readonly token: string;
+}
+
 /**
  * GitHub's answer about `repo`, from the identity cache when fresh, otherwise from the API
- * (budget permitting). Never throws, never fails the page.
+ * (budget permitting), asked with the App's installation token or, when the App is not
+ * configured, cannot mint now or is out of budget, with `GITHUB_TOKEN`. Never throws, never
+ * fails the page.
  */
 export async function resolveRepo(
   repo: RepoRef,
   ctx: IdentityContext,
   { timeoutMs, whenBudgetLow }: ResolveOptions = {},
 ): Promise<RepoIdentity> {
-  const token = usableToken(ctx.token);
-  if (token === undefined) return UNCHECKED;
+  const pat = usableToken(ctx.token);
+  if (pat === undefined && ctx.app === undefined) return UNCHECKED;
 
   const key = identityCacheKey(repo);
   const stored = await readEntry(ctx.cache, key);
@@ -766,25 +802,68 @@ export async function resolveRepo(
       ? ({ status: "found", repo: stored.repo } as const)
       : undefined;
 
-  const mode = budgetMode(await readBudget(ctx.cache), ctx.now().getTime());
-  if (mode === "stop" || (mode === "low" && !(await (whenBudgetLow?.() ?? false)))) {
-    return fallback ?? failed("budget");
+  // `whenBudgetLow` is asked at most once per lookup, and only if a budget is low.
+  let lowAllowed: Promise<boolean> | undefined;
+  const budgetAllows = async (kind: CredentialKind): Promise<boolean> => {
+    const mode = budgetMode(await readBudget(ctx.cache, kind), ctx.now().getTime());
+    if (mode === "ok") return true;
+    if (mode === "stop") return false;
+    lowAllowed ??= whenBudgetLow?.() ?? Promise.resolve(false);
+    return lowAllowed;
+  };
+
+  // The App first, then the personal token, each only while its own budget allows.
+  let credential: Credential | undefined;
+  let budgetRefused = false;
+  if (ctx.app !== undefined) {
+    if (await budgetAllows("app")) {
+      const token = await ctx.app.token();
+      if (token !== undefined) credential = { kind: "app", token };
+    } else {
+      budgetRefused = true;
+    }
+  }
+  if (credential === undefined && pat !== undefined) {
+    if (await budgetAllows("pat")) credential = { kind: "pat", token: pat };
+    else budgetRefused = true;
+  }
+  if (credential === undefined) {
+    // No call possible: the budget is spent, or the App cannot mint and there is no token.
+    return fallback ?? failed(budgetRefused ? "budget" : "unauthorized");
   }
 
   const revalidate =
     stored?.status === "found" && stored.repo !== undefined && stored.etag !== undefined
       ? { etag: stored.etag.value, url: stored.etag.url, repo: stored.repo }
       : undefined;
-  const fetched = await fetchIdentity(
-    repo,
-    { token, publicOrigin: ctx.publicOrigin, fetch: ctx.fetch, now: ctx.now },
-    {
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      ...(revalidate === undefined ? {} : { revalidate }),
-    },
-  );
+  const options: FetchIdentityOptions = {
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(revalidate === undefined ? {} : { revalidate }),
+  };
+  const ask = (token: string): Promise<FetchedIdentity> =>
+    fetchIdentity(
+      repo,
+      { token, publicOrigin: ctx.publicOrigin, fetch: ctx.fetch, now: ctx.now },
+      options,
+    );
+
+  let fetched = await ask(credential.token);
+  if (
+    credential.kind === "app" &&
+    ctx.app !== undefined &&
+    fetched.identity.status === "failed" &&
+    fetched.identity.reason === "unauthorized"
+  ) {
+    // The installation token was revoked or expired early: drop it and re-mint, once. If that
+    // fails too, the 401 pause below applies to the App only.
+    ctx.app.invalidate(credential.token);
+    const fresh = await ctx.app.token();
+    if (fresh !== undefined && fresh !== credential.token) fetched = await ask(fresh);
+  }
   const nowMs = ctx.now().getTime();
-  if (fetched.budget !== undefined) await recordBudget(ctx.cache, fetched.budget, nowMs);
+  if (fetched.budget !== undefined) {
+    await recordBudget(ctx.cache, credential.kind, fetched.budget, nowMs);
+  }
 
   const { identity } = fetched;
   if (identity.status === "failed" && fallback !== undefined) return fallback;

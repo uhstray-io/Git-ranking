@@ -8,7 +8,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { WorkerEnv } from "../src/env";
-import { BUDGET_CACHE_KEY, identityCacheKey, repoApiUrl, type RateBudget } from "../src/github-api";
+import { budgetCacheKey, identityCacheKey, repoApiUrl, type RateBudget } from "../src/github-api";
 import { type Dependencies, handleRequest } from "../src/index";
 import { pageCacheKey } from "../src/page-cache";
 import { SourceUnavailableError } from "../src/rankings/errors";
@@ -448,7 +448,7 @@ describe("budget guard on repo pages", () => {
   async function lowBudget(cache: MemoryCache, remaining: number): Promise<void> {
     const budget: RateBudget = { limit: 5000, remaining, reset: NOW_S + 1800 };
     await cache.put(
-      BUDGET_CACHE_KEY,
+      budgetCacheKey("pat"),
       new Response(JSON.stringify(budget), { headers: { "cache-control": "max-age=1800" } }),
     );
   }

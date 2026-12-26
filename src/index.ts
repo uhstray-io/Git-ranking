@@ -4,8 +4,9 @@
  * ./public are served through the ASSETS binding only when no route matched.
  *
  * Repo pages (docs/plans/every-repo-page.md, Phases 1 and 2): served from the edge page cache
- * when possible (src/page-cache.ts); otherwise every source and, with a GITHUB_TOKEN, GitHub
- * (src/github-api.ts) are asked in parallel under one page deadline. GitHub's spelling of the
+ * when possible (src/page-cache.ts); otherwise every source and, with GitHub credentials (the
+ * GitHub App, src/github-app.ts, else GITHUB_TOKEN), GitHub (src/github-api.ts) are asked in
+ * parallel under one page deadline. GitHub's spelling of the
  * name gets a 301 when it differs from the path; otherwise the outcome is classified
  * (src/outcome.ts) and the page is stored with the outcome's TTL.
  *
@@ -15,6 +16,7 @@
 import type { WorkerEnv } from "./env";
 import { githubUrl, type RepoRef } from "./github";
 import { resolveRepo, type GitHubRepo, type RepoIdentity } from "./github-api";
+import { appCredential, installationTokens, type InstallationTokens } from "./github-app";
 import { canonicalRepo, classify, policyFor, REDIRECT_POLICY, type ServePolicy } from "./outcome";
 import { pageCacheKey, readPage, writePage, type CachedPage } from "./page-cache";
 import { lookupErrorMessage, renderHome, renderNotFound, renderRepoNotFound } from "./pages";
@@ -78,6 +80,11 @@ export interface Dependencies {
   /** Edge cache for upstream answers and rendered pages (`caches.default` in production). */
   readonly cache: ResponseCache;
   readonly now: () => Date;
+  /**
+   * GitHub App installation tokens, in memory (src/github-app.ts): the isolate's store in
+   * production; tests pass a fresh one.
+   */
+  readonly appTokens: InstallationTokens;
   /** The page-deadline timer (tests pass one that fires at once, or never). */
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   /**
@@ -94,6 +101,7 @@ function defaultDependencies(): Dependencies {
     fetch: fetch.bind(globalThis),
     cache: caches.default,
     now: () => new Date(),
+    appTokens: installationTokens,
     sleep,
   };
 }
@@ -201,11 +209,16 @@ async function buildRepoPage(
     { env, fetch: deps.fetch, cache: deps.cache, now: deps.now },
     { deadline },
   );
-  // Without a token this resolves at once to "unchecked", with no I/O (Phase 1 behaviour).
+  // Without any credential this resolves at once to "unchecked", with no I/O (Phase 1).
   const identityLookup = resolveRepo(
     repo,
     {
       token: env.GITHUB_TOKEN,
+      app: appCredential(env, deps.appTokens, {
+        publicOrigin: env.PUBLIC_ORIGIN,
+        fetch: deps.fetch,
+        now: deps.now,
+      }),
       publicOrigin: env.PUBLIC_ORIGIN,
       fetch: deps.fetch,
       cache: deps.cache,

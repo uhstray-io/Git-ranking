@@ -6,7 +6,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
-  BUDGET_CACHE_KEY,
+  budgetCacheKey,
   BUDGET_LOW_FRACTION,
   BUDGET_STOP_REMAINING,
   budgetFromHeaders,
@@ -88,7 +88,7 @@ function withBudget(recording: Recording, remaining = 4999, limit = 5000): Recor
 
 async function storeBudget(cache: MemoryCache, budget: RateBudget): Promise<void> {
   await cache.put(
-    BUDGET_CACHE_KEY,
+    budgetCacheKey("pat"),
     new Response(JSON.stringify(budget), { headers: { "cache-control": "max-age=1800" } }),
   );
 }
@@ -460,9 +460,9 @@ describe("budget guard", () => {
     const cache = new MemoryCache();
     const limited = stubGitHub({ [HELLO_URL]: GH.rateLimited });
     await resolveRepo(hello, context(limited.fetch, cache));
-    expect(cache.puts).toContain(BUDGET_CACHE_KEY);
+    expect(cache.puts).toContain(budgetCacheKey("pat"));
     // reset 2026-12-26T04:30:00Z, 30 minutes after NOW
-    expect(cache.cacheControl(BUDGET_CACHE_KEY)).toBe("max-age=1800");
+    expect(cache.cacheControl(budgetCacheKey("pat"))).toBe("max-age=1800");
 
     const other = stubGitHub({ [REACT_URL]: GH.renamed, [REACT_TARGET]: GH.renamedTarget });
     expect(await resolveRepo(react, context(other.fetch, cache, after(60)))).toEqual({
@@ -479,14 +479,14 @@ describe("budget guard", () => {
   it("a secondary limit pauses calls for retry-after seconds", async () => {
     const cache = new MemoryCache();
     await resolveRepo(hello, context(stubGitHub({ [HELLO_URL]: GH.secondaryLimit }).fetch, cache));
-    expect(cache.cacheControl(BUDGET_CACHE_KEY)).toBe("max-age=60");
+    expect(cache.cacheControl(budgetCacheKey("pat"))).toBe("max-age=60");
   });
 
   it("a rejected token pauses calls for five minutes", async () => {
     const cache = new MemoryCache();
     const gh = stubGitHub({ [HELLO_URL]: () => new Response("{}", { status: 401 }) });
     await resolveRepo(hello, context(gh.fetch, cache));
-    expect(cache.cacheControl(BUDGET_CACHE_KEY)).toBe("max-age=300");
+    expect(cache.cacheControl(budgetCacheKey("pat"))).toBe("max-age=300");
   });
 
   it("a healthy budget writes no budget record", async () => {
@@ -502,7 +502,7 @@ describe("budget guard", () => {
     const cache = new MemoryCache();
     const low = withBudget(GH.found, 999);
     await resolveRepo(hello, context(stubGitHub({ [HELLO_URL]: low }).fetch, cache));
-    expect(cache.puts).toContain(BUDGET_CACHE_KEY);
+    expect(cache.puts).toContain(budgetCacheKey("pat"));
   });
 
   it("below the low threshold, calls only when the caller says the repo is ranked", async () => {

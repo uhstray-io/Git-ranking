@@ -3,8 +3,10 @@
 Status: scaffold, deployed from `main` to https://gitranking.com (see [Deployment](#deployment)).
 This document describes the intended shape. Anything under
 [Open decisions](#open-decisions) is deliberately not implemented yet. How every repository
-gets a page is planned in [plans/every-repo-page.md](plans/every-repo-page.md); Phase 1 is
-implemented (see [Repo page outcomes](#repo-page-outcomes)).
+gets a page is planned in [plans/every-repo-page.md](plans/every-repo-page.md); Phases 1 and 2
+are implemented (see [Repo page outcomes](#repo-page-outcomes)). Phase 2 (GitHub identity) is
+active only once the `GITHUB_TOKEN` secret exists (README "GitHub token"); without it every
+page behaves as in Phase 1.
 
 ## Request flow
 
@@ -37,17 +39,25 @@ Worker: src/index.ts  handleRequest()
    3. repo route: page cache first                       src/page-cache.ts
         key = PUBLIC_ORIGIN/<owner>/<repo> (typed casing) + html|json + version; the
         query string is never part of it. A hit is served with no upstream call.
-   4. miss: lookupAll(repo, rankingSources, ctx, { deadline })   src/rankings/registry.ts
+   4. miss, in parallel under one 2.5 s page deadline:
+      a. lookupAll(repo, rankingSources, ctx, { deadline })   src/rankings/registry.ts
         ctx = { env, fetch, cache: caches.default, now } (all injectable via handleRequest)
         queries every RankingSource concurrently; one failing source becomes an
         "error" outcome with a visitor-safe message instead of failing the page. A source
-        still running at the 2.5 s page deadline becomes "<name> did not answer in time."
+        still running at the deadline becomes "<name> did not answer in time."
         Today: Rising Repos only (see "Rising Repos" below)
-   5. classify(outcomes) → ranked | unverified | unavailable      src/outcome.ts (pure)
-      Render  buildResultsPage(repo, outcomes, now)   src/results/build.ts  (pure)
+      b. resolveRepo(repo, { token: env.GITHUB_TOKEN, ... })   src/github-api.ts
+        no token → "unchecked" at once, no I/O (Phase 1). Otherwise the identity cache, else
+        GET api.github.com/repos/<o>/<r> (1.5 s, one 301 hop) → found | not-found | failed.
+        See "GitHub identity" below.
+   5. GitHub spells the name differently (rename, transfer, casing) → 301 to /<full_name>
+      classify(outcomes, identity) → ranked | not-ranked | unverified | unavailable |
+                                     not-found                    src/outcome.ts (pure)
+      Render  buildResultsPage(repo, outcomes, now, github)   src/results/build.ts  (pure)
               renderResultsPage(model, { canonicalUrl, noindex })   src/results/render.ts
-        or JSON ({ outcome, repo, rankings }) when the client sends Accept: application/json
-        without text/html
+              not-found: renderRepoNotFound(repo, rankedBy)   src/pages.ts
+        or JSON ({ outcome, repo, github?, rankings }) when the client sends
+        Accept: application/json without text/html
       policyFor(outcome) sets the status, browser Cache-Control and X-Robots-Tag; the page
       is stored with the outcome's edge TTL (ctx.waitUntil)
    6. withSecurityHeaders(response)          src/security.ts
@@ -126,6 +136,9 @@ deliberately.
 | Module                     | Responsibility                                         | May depend on                       |
 | -------------------------- | ------------------------------------------------------ | ----------------------------------- |
 | `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing           | nothing                             |
+| `src/github-api.ts`        | GitHub identity: REST call, cache, ETag, budget guard  | `github`, `user-agent`, types       |
+| `src/env.ts`               | `WorkerEnv`: generated `Env` plus optional secrets     | nothing (types only)                |
+| `src/user-agent.ts`        | The User-Agent sent to upstreams                       | nothing                             |
 | `src/router.ts`            | URL → `Route` (pure, no I/O)                           | `github`                            |
 | `src/outcome.ts`           | Page outcome, status/TTL/robots policy, canonical name | `github`, `rankings/types`          |
 | `src/page-cache.ts`        | Edge cache of rendered repo pages                      | `outcome`, `rankings/types`         |
@@ -140,7 +153,8 @@ deliberately.
 | `src/index.ts`             | Worker entry: HTTP concerns, wiring                    | everything above                    |
 
 Rules: parsing and routing stay pure; network and storage access goes through dependencies
-passed in (`RankingLookupContext`: `fetch`, `cache`, `now`), so tests never hit the network.
+passed in (`RankingLookupContext` and `IdentityContext`: `fetch`, `cache`, `now`), so tests
+never hit the network.
 As a backstop, `vitest.config.ts` answers every real outbound request from tests with a 599.
 
 ## Where ranking sources plug in
@@ -245,8 +259,14 @@ rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers 
 - `routes`: Custom Domains `gitranking.com` and `www.gitranking.com`. `wrangler deploy`
   attaches them; Cloudflare creates their DNS records and certificates. With routes set and no
   `workers_dev` key, wrangler leaves the `*.workers.dev` URL disabled.
-- Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. None exist
-  yet.
+- Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. One is
+  used: `GITHUB_TOKEN` (optional; README "GitHub token"). It is typed in `src/env.ts`
+  (`WorkerEnv extends Env`), not declared in `wrangler.jsonc`: Cloudflare's `secrets.required`
+  would make `wrangler deploy` fail while the secret is unset and would stop `wrangler dev`
+  loading undeclared `.dev.vars` keys, and its docs say to type optional secrets in "your own
+  interface that extends your generated `Env`"
+  (https://developers.cloudflare.com/workers/configuration/secrets/). So
+  `worker-configuration.d.ts` does not mention it.
 
 ## Deployment
 
@@ -340,45 +360,110 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   "N source(s) live" with N = `rankingSources.length` (`liveSourcesLabel`, `src/pages.ts`).
   The homepage shows the hub → ranking swap as a proofreader's correction.
 - **First source:** Rising Repos, looked up live per request with the Cache API (see
-  [Rising Repos](#rising-repos-first-source)). The repo header shows owner/repo and "View on
-  GitHub" only: no GitHub API call (no token yet), so no stars, description or topics.
+  [Rising Repos](#rising-repos-first-source)). With a GitHub token the repo header also shows
+  GitHub's description, stars and an "Archived" tag (see [GitHub identity](#github-identity));
+  without one, owner/repo and "View on GitHub" only.
 
 ## Repo page outcomes
 
-Phase 1 of [plans/every-repo-page.md](plans/every-repo-page.md) (decisions D1–D4 and D7 with the
+Phases 1 and 2 of [plans/every-repo-page.md](plans/every-repo-page.md) (decisions D1–D7 with the
 plan's defaults, approved by the user). `src/outcome.ts` classifies each page; `policyFor` is
 the single table of statuses, lifetimes and robots directives:
 
-| Outcome                                         | Status | Edge TTL   | Browser `Cache-Control` | Robots                            |
-| ----------------------------------------------- | ------ | ---------- | ----------------------- | --------------------------------- |
-| `ranked`, every source answered                 | 200    | 30 min     | `public, max-age=60`    | indexable, `rel=canonical`        |
-| `ranked`, a source failed or timed out          | 200    | 60 s       | `no-store`              | indexable, `rel=canonical`        |
-| `unverified` (every source: not listed)         | 200    | 1 h        | `public, max-age=60`    | `noindex` (meta + `X-Robots-Tag`) |
-| `unavailable` (nothing ranked, a source failed) | 200    | 60 s       | `no-store`              | `noindex`                         |
-| 404 (invalid path)                              | 404    | not stored | `public, max-age=60`    | `noindex`                         |
-| 301 (deep GitHub path)                          | 301    | not stored | `public, max-age=3600`  | n/a                               |
+| Outcome                                                          | Status | Edge TTL   | Browser `Cache-Control` | Robots                            |
+| ---------------------------------------------------------------- | ------ | ---------- | ----------------------- | --------------------------------- |
+| `ranked`, every source answered                                  | 200    | 30 min     | `public, max-age=60`    | indexable, `rel=canonical`        |
+| `ranked`, a source failed or timed out                           | 200    | 60 s       | `no-store`              | indexable, `rel=canonical`        |
+| `ranked`, GitHub could not answer                                | 200    | 5 min      | `public, max-age=60`    | indexable, `rel=canonical`        |
+| `not-ranked` (GitHub: exists; every source: not listed)          | 200    | 1 h        | `public, max-age=60`    | `noindex` (meta + `X-Robots-Tag`) |
+| `unverified` (no token; every source: not listed)                | 200    | 1 h        | `public, max-age=60`    | `noindex`                         |
+| `unverified`, GitHub could not answer                            | 200    | 5 min      | `public, max-age=60`    | `noindex`                         |
+| `unavailable` (nothing ranked, a source failed)                  | 200    | 60 s       | `no-store`              | `noindex`                         |
+| `not-found`: GitHub 404 or private (also when a source lists it) | 404    | 1 h        | `public, max-age=60`    | `noindex`                         |
+| `redirect`: GitHub's `full_name` differs from the path           | 301    | 1 day      | `public, max-age=3600`  | none (the target's apply)         |
+| 404 (invalid path)                                               | 404    | not stored | `public, max-age=60`    | `noindex`                         |
+| 301 (deep GitHub path)                                           | 301    | not stored | `public, max-age=3600`  | n/a                               |
 
 - **Not ranked copy:** "Sorry, this repository has not been ranked yet.", the sources checked
-  with their dates, why that is normal, a "View <owner>/<repo> on GitHub" link and, until a
-  GitHub lookup exists (Phase 2), "We haven’t confirmed that github.com/<owner>/<repo> exists;
-  check the spelling if you expected a page." The "Not listed in" line stays. A page where a
-  source failed never says "not ranked": it says "<owner>/<repo> couldn’t be checked right now."
-- **Canonical:** ranked pages link `rel=canonical` to `<PUBLIC_ORIGIN>/<owner>/<repo>` in the
-  spelling the first ranking source lists (`RankingEntry.listedAs`) when it names the same repo
-  ignoring case, else as typed. Phase 2 replaces this with a 301 to GitHub's `full_name`.
+  with their dates, why that is normal, a "View <owner>/<repo> on GitHub" link and, unless
+  GitHub confirmed the repository (`not-ranked`), "We haven’t confirmed that
+  github.com/<owner>/<repo> exists; check the spelling if you expected a page." The "Not listed
+  in" line stays. A page where a source failed never says "not ranked": it says
+  "<owner>/<repo> couldn’t be checked right now."
+- **GitHub 404 copy:** "We couldn’t find <owner>/<repo> on GitHub. It may be misspelled,
+  private or deleted.", the lookup form prefilled with the name, and (D6) "Previously listed by
+  <source>." when a source still ranks it. Only a definite 404 (or `private: true`) gives this
+  page; a timeout, error or rate limit never does.
+- **Canonical:** with a GitHub answer, a page is served only under GitHub's `full_name` (every
+  other spelling gets the 301), so a ranked page's `rel=canonical` is that path. The redirect
+  is decided only when the spelling differs, so the canonical path never redirects to itself.
+  Without a GitHub answer: the spelling the first ranking source lists
+  (`RankingEntry.listedAs`) when it names the same repo ignoring case, else as typed.
 - **JSON** carries `"outcome"` and is always `X-Robots-Tag: noindex`. Repo responses send
   `Vary: Accept` and `X-Gitranking-Cache: hit|miss`.
-- **Page cache:** `caches.default`, per data centre. Only repo pages are stored (404s and
-  redirects need no I/O). A stored entry keeps the body, status and outcome; the visitor
-  headers are rebuilt from the outcome on every hit. Cache failures count as a miss. Bump
-  `PAGE_CACHE_VERSION` (`src/page-cache.ts`) when stored pages could no longer be served.
+- **Page cache:** `caches.default`, per data centre. Only repo pages are stored (invalid-path
+  404s and deep-path redirects need no I/O), including GitHub 404s and the rename/casing 301s
+  (the entry keeps the target path; the `Location` is built on the request's origin). A stored
+  entry keeps the body, status and outcome; the visitor headers are rebuilt from the outcome on
+  every hit. Each spelling of a path has its own entry. Cache failures count as a miss. Bump
+  `PAGE_CACHE_VERSION` (`src/page-cache.ts`, now "3") when stored pages could no longer be
+  served.
 - **Page deadline:** 2.5 s (`PAGE_DEADLINE_MS`, `src/rankings/registry.ts`), through an
-  injectable timer so tests use fake timers. The timer is cancelled once every source has
-  answered.
+  injectable timer so tests use fake timers. GitHub's lookup races the same deadline (a late
+  answer counts as "could not answer"). The timer is cancelled once everything has answered.
 - **robots.txt** (`src/seo.ts`): `User-agent: *`, `Disallow: /lookup$`, `Disallow: /lookup?`,
   `Disallow: /__preview`, `Allow: /`. `/lookup` is never a bare prefix, so owners named
   `lookup…` stay crawlable; repo paths are never disallowed (crawlers must see `noindex`). No
   `Sitemap:` line until the sitemap exists (Phase 3).
+
+## GitHub identity
+
+`src/github-api.ts` (plan §4.2, §8; Phase 2). One call per repository to
+`GET https://api.github.com/repos/<owner>/<repo>` (lowercased) with `Authorization: Bearer
+<GITHUB_TOKEN>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`
+(the newest supported version, https://docs.github.com/en/rest/about-the-rest-api/api-versions)
+and the site's User-Agent (`src/user-agent.ts`, from `PUBLIC_ORIGIN`). 1.5 s for the whole
+lookup, raced against the page deadline, no retries.
+
+| GitHub answers                                      | Identity                  | Identity cache       |
+| --------------------------------------------------- | ------------------------- | -------------------- |
+| 200, public                                         | found (GitHub's spelling) | fresh 24 h, kept 7 d |
+| 200, `private: true`                                | not found                 | 1 h                  |
+| 200, `disabled: true`, or a body it cannot read     | failed (unknown)          | 5 min                |
+| 301/302/307/308 to an api.github.com repository URL | followed once (renames)   | as the final answer  |
+| 304 to `If-None-Match`                              | found (stored answer)     | fresh another 24 h   |
+| 404                                                 | not found                 | 1 h                  |
+| 401, 403, 429, 5xx, other, timeout, network error   | failed (unknown)          | 5 min                |
+
+- **Identity cache:** Cache API, per data centre, keyed by the lowercased API URL plus
+  `?gitranking=identity-v1` (so every casing shares one entry). It stores only the parsed
+  fields (id, name, description, stars, archived, html_url), the ETag and its URL; never the
+  token. A rename also stores the answer under the new name. After 24 h a found answer is
+  revalidated with `If-None-Match`; "Making a conditional request does not count against your
+  primary rate limit if a `304` response is returned", when "correctly authorized with an
+  `Authorization` header"
+  (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
+  If revalidation fails, the last found answer (at most a week old) is used.
+- **Budget guard:** `x-ratelimit-limit`, `-remaining` and `-reset` (UTC epoch seconds) from
+  each answer are stored per data centre once they limit calls. Below
+  `BUDGET_LOW_FRACTION` (20 %) of the limit left, GitHub is asked only for repositories a
+  source ranks (others show as unverified); at `BUDGET_STOP_REMAINING` (0) left, not at all
+  until the reset. A `retry-after` (secondary limit) pauses calls for that long, a 429 or
+  secondary-limit 403 without one for 60 s, a 401 (expired or revoked token) for 5 min.
+- **Redirects:** only to `https://api.github.com/repositories/<id>` or `/repos/<o>/<r>` (no
+  other host, port or credentials), at most `MAX_REDIRECTS` (1), never to a URL already
+  visited.
+- **Credit:** a page that shows what GitHub said (a verified page) adds a "GitHub" note under
+  "Sources & licenses": "Repository details from GitHub API data. Not a data license: see the
+  GitHub Terms of Service", the same form as computed GitHub data.
+- **Tests:** recorded answers in `test/fixtures/github/` (200, other casing, the facebook/react
+  → react/react 301 and its target, 404, 304; constructed 403 rate limit, 429 secondary limit,
+  503 and malformed 200, each saying so in its note). `npm run contract:github` checks the live
+  API (with `GITHUB_TOKEN` from the environment or `.dev.vars` when set, otherwise
+  unauthenticated; never printed), outside `npm run check`.
+- **Known limit:** a repository renamed A → B and back to A within a day can leave a stored
+  301 in one data centre pointing the wrong way until its 1-day TTL ends (the identity cache
+  heals itself, the page cache cannot be purged per entry).
 
 ## Open decisions
 
@@ -392,8 +477,8 @@ the single table of statuses, lifetimes and robots directives:
    lookups use the Cache API (decided with Rising Repos; one hour unless upstream says
    otherwise). Still open: TTLs for other sources, KV if a global cache is needed; how stale data and "last crawled" times
    are shown.
-4. **Rate limits and abuse.** Limits toward upstream sources (and GitHub, if used) and for our
-   own visitors; whether an API token is needed. Rising Repos rate limits `/api/` per IP
+4. **Rate limits and abuse.** Limits toward upstream sources and for our own visitors. GitHub
+   has a budget guard (see [GitHub identity](#github-identity)). Rising Repos rate limits `/api/` per IP
    (see [Rising Repos](#rising-repos-first-source)); each uncached page view is one request.
 5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,
    Astro or React for pages). Also the JSON API's shape and versioning. The homepage and shared
@@ -405,9 +490,9 @@ the single table of statuses, lifetimes and robots directives:
    (README "Design previews"); it is wired into the production repo page.
 6. **Deep GitHub paths.** Decided (plan D3): 301 to `/<owner>/<repo>`, see
    [Path rules](#path-rules).
-7. **Name canonicalization.** Phase 1 (plan D4): `rel=canonical` to the source-listed spelling.
-   Still open until Phase 2 (needs a GitHub token): the 301 to GitHub's `full_name` casing and
-   following renamed repos.
+7. **Name canonicalization.** Decided (plan D4): with a GitHub token, a 301 to GitHub's
+   `full_name` (casing and renames); without one, `rel=canonical` to the source-listed
+   spelling.
 8. **Legacy owner names.** The validator applies GitHub's current signup rules. If older
    accounts exist that break them (for example with consecutive hyphens; not verified), their
    pages would 404. Loosen the rule if that turns out to matter.
@@ -418,4 +503,5 @@ the single table of statuses, lifetimes and robots directives:
     page but not logged yet.
 11. **Evals / regression suite.** Recorded-fixture tests per source and end-to-end repo-page
     tests now run in `npm run check` (so they gate every merge). Still open: what else to
-    add, and whether live contract checks (`npm run contract:risingrepos`) run on a schedule.
+    add, and whether live contract checks (`npm run contract:risingrepos`,
+    `npm run contract:github`) run on a schedule.

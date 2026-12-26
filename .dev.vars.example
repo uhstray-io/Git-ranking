@@ -5,3 +5,9 @@
 # Turn on the dev-only design previews at http://localhost:8787/__preview (sample data).
 # Production keeps PREVIEW_ROUTES="false" (wrangler.jsonc), so those paths 404 there.
 PREVIEW_ROUTES=true
+
+# GitHub token for repo pages (README "GitHub token"): a fine-grained personal access token
+# with read-only access to public repositories. Without it the site works as before: repo
+# pages say "We haven't confirmed ... exists" and never call GitHub. Uncomment and paste the
+# token after the "=" to try it locally; never put a real token in this example file.
+# GITHUB_TOKEN=

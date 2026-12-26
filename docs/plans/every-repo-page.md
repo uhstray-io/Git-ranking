@@ -1,8 +1,10 @@
 # Plan: a page for every GitHub repository
 
 Date: 2026-12-25. Status: **approved 2026-12-26** (keep `gitranking.com`; D1–D4 and D7 with the
-recommended defaults). **Phase 1 implemented** (see [§11.1](#111-phase-1-as-built)); Phases 2–4
-not started. This plan covers how
+recommended defaults). **Phase 1 implemented** (see [§11.1](#111-phase-1-as-built)). **Phase 2
+implemented** (see [§11.2](#112-phase-2-as-built)), pending the user's token: it takes effect
+once the `GITHUB_TOKEN` Worker secret exists (README "GitHub token"); until then every page
+behaves as in Phase 1. Phases 3–4 not started. This plan covers how
 `<PUBLIC_ORIGIN>/<owner>/<repo>` answers for every repository that exists on GitHub. It builds
 on [architecture.md](../architecture.md), the [source survey](../research/ranking-sources.md) and
 the [collection plans](../research/collection-plans-top3.md), and does not repeat them.
@@ -429,6 +431,53 @@ the result. Where the plan left room, Phase 1 chose:
 - **Rising Repos keeps its 3 s request timeout**; the 2.5 s page deadline cuts in first.
 - **Copy:** "We haven’t confirmed …" uses the site's typographic apostrophe.
 
+### 11.2 Phase 2 as built
+
+Implemented as scoped above in `src/github-api.ts` (client, identity cache, budget guard),
+`src/outcome.ts`, `src/index.ts` and `src/pages.ts`;
+[architecture.md](../architecture.md#github-identity) describes the result. Facts re-read on
+2026-12-26 (URLs in `src/github-api.ts`): API version `2026-03-10` (newest supported; the
+default without the header is `2022-11-28`); `x-ratelimit-limit`, `-remaining`, `-used`,
+`-reset` (UTC epoch seconds) and `-resource`; primary and secondary limits both answer 403
+or 429; a 304 is free only "while correctly authorized with an `Authorization` header" (an
+unauthenticated 304 did use one of the 60 anonymous requests when recorded); GitHub answers
+404 for private repositories it hides; `GET /repos/OCTOCAT/hello-world` answers 200 with
+`full_name` `octocat/Hello-World`, not a redirect, so casing is caught by comparing
+`full_name`. Where the plan left room, Phase 2 chose:
+
+- **Secret typing:** `GITHUB_TOKEN` is typed in `src/env.ts` (`WorkerEnv extends Env`), not in
+  `wrangler.jsonc` `secrets.required`, which would fail `wrangler deploy` while it is unset
+  and stop `wrangler dev` loading undeclared `.dev.vars` keys (Cloudflare's advice for
+  optional secrets).
+- **Budget guard:** stored per data centre only once it limits calls (no extra write while
+  healthy). Low = under 20 % of the limit: GitHub is asked only after the sources have
+  answered and only if one ranks the repo, still inside the 2.5 s page deadline. Stop = 0
+  left. Also pauses after `retry-after` (secondary limit), 60 s after a 429 or
+  secondary-limit 403 without it, and 5 min after a 401 (expired or revoked token).
+- **Stale-if-error:** a found answer is kept a week; when its 24 h revalidation fails (or the
+  budget forbids it) the last found answer is used instead of "unknown".
+- **Redirects:** one hop, only to an api.github.com repository URL, never to a URL already
+  visited; the answer is also stored under the new name, so the new page costs no call.
+- **The 301 to `/<full_name>` drops the query string** (the §4.1 table said "same query
+  string"), like the Phase 1 deep-path 301s: repo pages ignore queries, and the stored 301 is
+  shared by every query.
+- **Disabled repositories** (`disabled: true`) and HTTP 451 count as unknown, as planned.
+- **TTLs:** the 301 and the GitHub 404 page go through the page cache (1 day, 1 h). "GitHub
+  could not answer" pages are kept 5 min whether ranked or not; a ranked page where a source
+  failed stays at 60 s.
+- **404 page:** "Not found" headline, the plan's sentence with the name in mono, the lookup
+  form prefilled with the name under "Check the spelling", and for D6 "Previously listed by
+  <source>.".
+- **Attribution:** verified pages add a "GitHub" note under "Sources & licenses": "Repository
+  details from GitHub API data. Not a data license: see the GitHub Terms of Service", the same
+  form as computed GitHub data (`license.kind: "computed"`).
+- **JSON:** adds `"github": { id, fullName, description, stars, archived, url }` when GitHub
+  confirmed the repo; a rename answers 301 with `{"outcome": "redirect", "location"}`. Without
+  a token the JSON is unchanged.
+- **Cache versions:** `PAGE_CACHE_VERSION` 3; stylesheet `?v=broadsheet-2`.
+- **Known limit:** a rename A → B → A within a day can leave a stored 301 pointing the wrong way
+  in one data centre until its 1-day TTL ends.
+
 ---
 
 ## 12. Decisions for the user
@@ -456,8 +505,9 @@ the result. Where the plan left room, Phase 1 chose:
 - The current public repo count: no 2026 figure found; 395M public is the Octoverse 2025 figure.
 - Cloudflare static-asset file-count limit per deployment (not re-read).
 - Render CPU against the Free plan's 10 ms; which Workers plan the account is on.
-- GitHub: 404 vs 403 for private repos; status for disabled repos; exact rate-limit header names;
-  whether an App installation token reads arbitrary public repos.
+- GitHub: status for disabled repos (treated as unknown); whether an App installation token
+  reads arbitrary public repos. (404 for private repos and the rate-limit header names were
+  confirmed for Phase 2, §11.2.)
 - Workers Rate Limiting binding on the Free plan.
 - D1: `EXPLAIN QUERY PLAN` and migrations inside `@cloudflare/vitest-plugin`.
 - Overlap between the sources' repo sets (so the `ranked_repos` total), and the Trending unique

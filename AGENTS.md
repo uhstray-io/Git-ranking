@@ -13,8 +13,9 @@ GitHub repositories, and where that repo sits on each.
 Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
 validation work, and **one ranking source is connected: Rising Repos** (owned by the user), looked
 up live per request with an edge cache. Every valid `/<owner>/<repo>` gets a page: ranked,
-"not ranked yet" or "couldn't be checked" (Phase 1 of
-[docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) is done). Which further sources
+"not ranked yet", "couldn't be checked" or, with a GitHub token, a 404 or a 301 to GitHub's
+name (Phases 1 and 2 of [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) are
+done; Phase 2 is active once the user stores the `GITHUB_TOKEN` secret). Which further sources
 to use, how to fetch them, storage for crawled lists and the UI approach are open decisions,
 listed in [docs/architecture.md](docs/architecture.md#open-decisions). Do not pick one of
 those on your own: propose it to the user.
@@ -24,17 +25,23 @@ those on your own: propose it to the user.
 ```
 src/
   index.ts              Worker entry: www redirect, method check, routing, assets fallback,
-                        repo pages (page cache, page deadline, outcome headers)
+                        repo pages (page cache, page deadline, GitHub identity, 301s,
+                        outcome headers)
+  env.ts                WorkerEnv: the generated Env plus optional secrets (GITHUB_TOKEN)
   router.ts             matchRoute(url, { previewRoutes }) -> home | lookup | repo |
                         repo-redirect | robots | preview-* | not-found, and
                         wwwRedirectTarget() (both pure)
-  outcome.ts            classify() a repo page (ranked | unverified | unavailable | ...),
-                        policyFor(): status, edge TTL, browser Cache-Control, robots (pure)
+  outcome.ts            classify(outcomes, identity) a repo page (ranked | not-ranked |
+                        unverified | unavailable | not-found | redirect), policyFor():
+                        status, edge TTL, browser Cache-Control, robots (pure)
   page-cache.ts         Edge cache of rendered repo pages (key ignores the query string)
   seo.ts                renderRobotsTxt() (served at /robots.txt by the Worker)
   security.ts           Security headers (CSP, HSTS, ...) set on every response
   github.ts             GitHub owner/repo naming rules, parseRepoPath(), parseDeepRepoPath(),
                         parseRepoInput(), repoKey()
+  github-api.ts         GitHub identity: resolveRepo() via GET /repos/{owner}/{repo}
+                        (token, identity cache with ETag, budget guard, one safe redirect)
+  user-agent.ts         userAgent(PUBLIC_ORIGIN), sent to every upstream
   pages.ts              Server-rendered HTML pages and shared layout (no framework)
   html.ts               escapeHtml()
   rankings/
@@ -58,6 +65,7 @@ public/                 Static files, served through the ASSETS binding when no 
 test/                   Vitest tests (run inside workerd); own tsconfig.json
   support.ts            Test doubles: MemoryCache, stub fetches, fixed clock, RECORDINGS
   fixtures/risingrepos/ Recorded live Rising Repos answers (verbatim) used by the tests
+  fixtures/github/      Recorded GitHub API answers (constructed ones say so in "note")
   sources/              One test file per ranking source
   contract/             Live contract checks (npm run contract:*; never in npm run check)
 docs/architecture.md    Request flow, module boundaries, open decisions
@@ -86,6 +94,7 @@ Requires Node.js >= 22.19 (CI uses Node 24, see `.nvmrc`) and npm.
 | Check generated types are current           | `npm run types:check`                      |
 | Build bundle without deploying              | `npm run build` (writes `dist/`)           |
 | Live Rising Repos contract check (network)  | `npm run contract:risingrepos`             |
+| Live GitHub API contract check (network)    | `npm run contract:github`                  |
 
 `npm run check` = `types:check` + `typecheck` + `lint` + `format:check` + `test`. CI runs exactly
 this. It must pass before you commit.
@@ -96,6 +105,15 @@ Deploys are automatic: every push to `main` runs CI, and when `npm run check` pa
 deploying. Agents still never deploy: they must **not** run `wrangler login`, `wrangler deploy`
 (without `--dry-run`), `wrangler secret ...`, or anything else that touches the Cloudflare
 account, and must not read, set or print the deploy secrets.
+
+The Worker secret `GITHUB_TOKEN` (README "GitHub token") is the user's: agents never create,
+read, set or print it, and never put a real token in `.dev.vars.example`, fixtures, tests or
+logs. Code reads it only as `env.GITHUB_TOKEN` (typed in `src/env.ts`, not in
+`wrangler.jsonc`: it is optional) and passes it only to `src/github-api.ts`, which sends it
+only to api.github.com and never caches or renders it. Everything must keep working without
+it (Phase 1 behaviour), and tests use made-up tokens. `npm run contract:github` uses a token
+from the environment or `.dev.vars` when one is set and must never print it; without one it
+runs unauthenticated (a few requests against GitHub's 60-an-hour anonymous limit).
 
 ## Conventions
 
@@ -150,6 +168,11 @@ account, and must not read, set or print the deploy secrets.
   `vitest.config.ts` answers every outbound request with 599. Live checks go in
   `test/contract/<id>.contract.ts` behind an `npm run contract:<id>` script, never in
   `npm run check`. Only add a source once the user has chosen it.
+- GitHub identity (`src/github-api.ts`): only a definite GitHub 404 (or a private repository)
+  may produce a 404 page; every other failure is "unknown" and renders as before. Never follow
+  a redirect off api.github.com. Tests stub GitHub with `stubGitHub` and the recordings in
+  `test/fixtures/github/`; record new ones sparingly and keep only content, caching, location
+  and rate-limit headers (no request ids, dates or anything identifying).
 - Rising Repos (`src/rankings/sources/risingrepos.ts`): the user's own site. Read its docs in the
   local checkouts `A:\Claude\rising-repos-api` and `A:\Claude\rising-repos-site` but never
   modify, commit to or build in them. Probe the live API sparingly (it rate limits /api/ per IP),

@@ -55,8 +55,10 @@ Production keeps `PREVIEW_ROUTES` at `"false"` (`wrangler.jsonc`), so these path
 https://gitranking.com.
 
 Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format`,
-`npm run types` (regenerate `worker-configuration.d.ts` after editing `wrangler.jsonc`) and
-`npm run build` (bundle into `dist/` without deploying).
+`npm run types` (regenerate `worker-configuration.d.ts` after editing `wrangler.jsonc`),
+`npm run build` (bundle into `dist/` without deploying), and the live upstream checks
+`npm run contract:risingrepos` and `npm run contract:github` (network; not part of
+`npm run check`).
 
 Note: npm may warn that install scripts for `esbuild` and `workerd` were blocked
 (`allowScripts`). Wrangler, the dev server and the tests work without them. Approving them is
@@ -147,6 +149,91 @@ To roll back, revert the commit on `main` (the revert deploys). For an immediate
 **Workers & Pages** > `git-ranking` > **Deployments** > the `⋯` menu of an earlier version >
 **Rollback**; the next push to `main` deploys again. `account_id` is intentionally not stored
 in `wrangler.jsonc`; CI passes it as `CLOUDFLARE_ACCOUNT_ID`.
+
+## GitHub token
+
+Repo pages can ask the GitHub API whether a repository exists, under which name, and for its
+description, stars and archived state. That needs a GitHub token stored as the Worker secret
+`GITHUB_TOKEN`. Without it the site works as before: no GitHub calls, and pages where no source
+ranks the repository say "We haven’t confirmed that github.com/<owner>/<repo> exists". With it,
+renamed or differently cased names get a 301 to GitHub's name, names GitHub doesn't know get a
+404, and real repositories that no source ranks get the plain "not ranked yet" page.
+
+Agents never create or store this token. The steps below are for the maintainer.
+
+1. **Create a fine-grained personal access token** on GitHub (profile picture > **Settings** >
+   **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate
+   new token**):
+   - **Token name:** `git-ranking` (any name works).
+   - **Expiration:** set a date, for example 90 days, and note it somewhere: when it expires
+     the site quietly falls back to "unverified" pages until you store a new token (step 2).
+   - **Description:** optional, for example "Read public repository metadata for
+     gitranking.com".
+   - **Resource owner:** your own account.
+   - **Repository access:** public repositories only (read-only). GitHub's docs say "Tokens
+     always include read-only access to all public repositories on GitHub", which is all this
+     site needs. If the page offers **Public repositories**, pick it; otherwise pick **Only
+     select repositories** and select one of your public repositories. Never grant access to
+     private repositories.
+   - **Permissions:** add none.
+   - Select **Generate token** and copy it. The site never shows, logs or caches it.
+
+   Calls with this token count against your personal 5,000 requests an hour; the site stops
+   using it for repos no source ranks when less than 20 % is left, and entirely at 0 until the
+   hour resets.
+
+2. **Store it as the Worker secret.** In PowerShell, from a checkout of this repository:
+
+   ```powershell
+   npx wrangler login                     # once: authorizes Wrangler with your Cloudflare account in the browser
+   npx wrangler secret put GITHUB_TOKEN   # paste the token at the hidden "Enter a secret value:" prompt
+   npx wrangler secret list               # GITHUB_TOKEN is listed; values are never shown
+   ```
+
+   What `wrangler secret put` does: it needs a logged-in Wrangler (`wrangler login`, or a
+   `CLOUDFLARE_API_TOKEN` in the environment), uploads the value for the Worker named in
+   `wrangler.jsonc` (`git-ranking`), and "creates a new version of the Worker and deploys it
+   immediately" (https://developers.cloudflare.com/workers/configuration/secrets/): the code
+   already deployed starts using the secret at once, without a push. Later deploys from CI keep
+   it ("Secrets are never deleted by a deployment"). The order doesn't matter: code without the
+   secret, or the secret without the code, both behave as before. `account_id` is not in
+   `wrangler.jsonc`; unverified: if your login can see several accounts, Wrangler asks which
+   one, or set `$env:CLOUDFLARE_ACCOUNT_ID` first.
+
+   Or in the dashboard: **Workers & Pages** > `git-ranking` > **Settings** > **Variables and
+   Secrets** > **Add**; choose type **Secret**, enter **Variable name** `GITHUB_TOKEN` and the
+   token as **Value**, then select **Deploy** (this also deploys a new version at once).
+
+   To replace an expired token, create a new one and run `npx wrangler secret put GITHUB_TOKEN`
+   again. To turn the GitHub lookups off, `npx wrangler secret delete GITHUB_TOKEN`.
+
+3. **Optional: use it locally.** Put it in a `.dev.vars` file (git-ignored), then run the dev
+   server or the live GitHub contract check:
+
+   ```powershell
+   Copy-Item .dev.vars.example .dev.vars
+   notepad .dev.vars          # uncomment the GITHUB_TOKEN= line and paste the token after "="
+   npm run dev                # http://localhost:8787/facebook/react now redirects to /react/react
+   npm run contract:github    # live check of the GitHub API, authenticated (never prints the token)
+   Remove-Item .dev.vars      # before npm run check: types:check fails while it exists
+   ```
+
+   `npm run contract:github` also reads `GITHUB_TOKEN` from the environment, and without any
+   token runs unauthenticated (5 requests).
+
+4. **Verify** after storing the secret. Pages built before it existed stay in the edge cache for
+   up to an hour, so check names nobody has visited yet as well:
+
+   ```powershell
+   curl.exe -sI https://gitranking.com/facebook/react                      # 301, Location: https://gitranking.com/react/react
+   curl.exe -sI https://gitranking.com/octocat/this-repo-does-not-exist-1  # 404
+   curl.exe -s https://gitranking.com/octocat/Hello-World -H "Accept: application/json"  # 200, includes "github": { "fullName": "octocat/Hello-World", ... }
+   ```
+
+   If `facebook/react` still answers 200, that is the page cached before the secret existed:
+   wait up to an hour. If uncached names keep showing "We haven’t confirmed …" instead of a 404
+   or the plain "not ranked yet" page, GitHub rejected the token (expired, revoked or mistyped):
+   store it again.
 
 ## Contributing
 

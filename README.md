@@ -12,8 +12,12 @@ https://gitranking.com/<owner>/<repo>
 Git Ranking shows the external websites and lists that rank GitHub repositories, and where that
 repository sits on each one.
 
-> **Status:** early preview. `/<owner>/<repo>` shows the repository's results page with one
-> ranking source connected so far, [Rising Repos](https://risingrepos.com/). More are coming. See
+> **Status:** early preview. `/<owner>/<repo>` shows the repository's results page, checked
+> live against six sources: [Rising Repos](https://risingrepos.com/),
+> [EvanLi/Github-Ranking](https://github.com/EvanLi/Github-Ranking) (positions), and
+> [Star History](https://www.star-history.com/), [LibHunt](https://www.libhunt.com/),
+> [OpenSSF Scorecard](https://scorecard.dev/) and
+> [Ecosyste.ms Awesome](https://awesome.ecosyste.ms/) (listed or scored, not ranked). See
 > [docs/architecture.md](docs/architecture.md) for the design and open decisions.
 
 ## Quickstart
@@ -57,8 +61,9 @@ https://gitranking.com.
 Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format`,
 `npm run types` (regenerate `worker-configuration.d.ts` after editing `wrangler.jsonc`),
 `npm run build` (bundle into `dist/` without deploying), and the live upstream checks
-`npm run contract:risingrepos` and `npm run contract:github` (network; not part of
-`npm run check`).
+(network, a handful of requests each; not part of `npm run check`):
+`npm run contract:risingrepos`, `contract:evanli`, `contract:star-history`,
+`contract:libhunt`, `contract:scorecard`, `contract:awesome` and `contract:github`.
 
 Note: npm may warn that install scripts for `esbuild` and `workerd` were blocked
 (`allowScripts`). Wrangler, the dev server and the tests work without them. Approving them is

@@ -48,7 +48,8 @@ Worker: src/index.ts  handleRequest()
         queries every RankingSource concurrently; one failing source becomes an
         "error" outcome with a visitor-safe message instead of failing the page. A source
         still running at the deadline becomes "<name> did not answer in time."
-        Today: Rising Repos only (see "Rising Repos" below)
+        Today: Rising Repos, EvanLi/Github-Ranking, Star History, LibHunt, OpenSSF
+        Scorecard, Ecosyste.ms Awesome (see "Rising Repos" and "External sources" below)
       b. resolveRepo(repo, { token: env.GITHUB_TOKEN, app, ... })   src/github-api.ts
         app = appCredential(env, installationTokens, ...)            src/github-app.ts
         no credential → "unchecked" at once, no I/O (Phase 1). Otherwise the identity cache,
@@ -152,9 +153,11 @@ deliberately.
 | `src/rankings/types.ts`    | `RankingSource` contract and result types              | `github`, `results/model` (types)   |
 | `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation  | `rankings/*`                        |
 | `src/rankings/cache.ts`    | Edge cache of upstream answers via `ResponseCache`     | `rankings/types`                    |
+| `src/rankings/upstream.ts` | One request (UA, timeout, manual redirects), errors    | `rankings/*`, `user-agent`          |
 | `src/rankings/sources/*`   | One ranking source each; I/O only through `ctx`        | `rankings/*`, `github`              |
 | `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                    | `github`, `router`, types           |
 | `src/results/`             | Results-page model, outcomes -> model, rules, renderer | `github`, `pages`, `outcome`, types |
+| `src/results/see-also.ts`  | "See also" links (star chart, GitHub Trending), pure   | `github`, `results/model` (types)   |
 | `src/preview/`             | Dev-only previews and SAMPLE fixtures                  | `results`, `pages`                  |
 | `src/index.ts`             | Worker entry: HTTP concerns, wiring                    | everything above                    |
 
@@ -249,6 +252,83 @@ rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers 
   lookup, and that every field Git Ranking reads is present with the right type
   (`REQUIRED_FIELDS` / `checkAnswerShape()` in the source); fields Rising Repos adds are ignored.
   Not part of `npm run check` or CI. Unit tests cover `checkAnswerShape()` without the network.
+
+## External sources (live, per request)
+
+Five more sources, chosen by the user on 2026-12-26, plug into the same registry and results
+model as Rising Repos: each is looked up live per uncached page, keeps only the Cache API copy
+of its upstream answer (no database), and fails into an "Unavailable" card through
+`lookupAll`. The shared request rules live in `src/rankings/upstream.ts`: Git Ranking's
+User-Agent, `redirect: "manual"` (a 3xx is "an unexpected answer", never followed), a 3 s
+timeout (the 2.5 s page deadline cuts in first), bounded body reads, and visitor-safe
+messages ("<name> is limiting requests right now (HTTP 429)."). Errors are never cached. Facts
+were re-checked live on 2026-12-26 with a few requests per site; each file's header comment
+cites them.
+
+| Source (`id`)                                   | Request (per uncached page)                                                                  | Shown                                                                    | Edge TTL            | License / credit                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------- | -------------------------------- |
+| EvanLi/Github-Ranking (`evanli-github-ranking`) | `GET` raw.githubusercontent.com `Data/github-ranking-<day>.csv` (today, else yesterday)      | `rank` metrics: "#22 of 100 · Most stars on GitHub", forks, per language | 6 h, one fixed key  | MIT, "Data from …"               |
+| Star History (`star-history`)                   | `GET https://www.star-history.com/<owner>/<repo>/` (lowercased), head only, until `</title>` | presence "Has a Star History page" and a link; never its rank number     | 1 day               | not stated; credited by name     |
+| LibHunt (`libhunt`)                             | `HEAD https://www.libhunt.com/r/<owner>/<repo>`                                              | presence "Tracked on LibHunt" and a link                                 | 1 day               | CC BY-SA 4.0, attribution        |
+| OpenSSF Scorecard (`openssf-scorecard`)         | `GET https://api.scorecard.dev/projects/github.com/<owner>/<repo>` (exact case)              | `score` out of 10, dated by the scan; link to the Scorecard viewer       | 1 day (weekly data) | CDLA-Permissive-2.0, attribution |
+| Ecosyste.ms Awesome (`awesome-ecosystems`)      | `GET https://awesome.ecosyste.ms/api/v1/projects/github.com%2F<o>%2F<r>/lists?per_page=1`    | presence "In at least one awesome list", the most-starred list, a link   | 1 day               | CC BY-SA 4.0, attribution        |
+
+- **Names.** Every served page's path is GitHub's exact spelling whenever GitHub answered
+  (other spellings get the 301 before any card renders), so sources ask with that name. Star
+  History matches lowercased paths (other casing is a soft 404: 200 with the title
+  "404 — Star History"); Scorecard is case-sensitive and not rename-aware (`facebook/react` is
+  scored, `react/react` is not), so a repo it files under an old name shows "not listed";
+  LibHunt and ecosyste.ms ignore case; EvanLi lists current names. The "if the canonical name
+  is 404, try the requested one" fallback for Scorecard was left out: the two names only
+  differ on a request that is answered with the 301, never rendered.
+- **Star History:** the soft 404 is "not listed"; at most 16 KB of the page is read, the rest
+  cancelled. No terms or data license found, so only presence and a link.
+- **ecosyste.ms:** only the read-only `/lists` endpoint is used. `/api/v1/projects/lookup`
+  creates a record for any URL and is never called (not in code, tests or contract checks). A
+  record created by a lookup alone has no lists (404), so "listed" means a real list. Answers
+  carry no total count, hence "at least one". No email is sent (no polite pool).
+- **EvanLi:** the raw file is stored under `…/Data/github-ranking-latest.csv` (a cache key only;
+  that URL is never fetched) with its day in a header, and parsed once per isolate (memoized
+  by day and fetch time; a cache hit with the same stamp does not even read the body). The
+  parser reads only rank, item and repo_url with `indexOf` (the quoted description is never
+  parsed); a full-size file takes about 1 ms of CPU in workerd locally (first parse up to
+  3 ms), measured by `test/sources/evanli.test.ts`.
+- **GitHub Trending** is not fetched: whether automated access to github.com/trending fits
+  GitHub's Acceptable Use Policies is the owner's decision. It appears only as a "See also"
+  link (below); a real check would be a normal `RankingSource`.
+
+### Ranked means a position
+
+`ranksRepo` (`src/outcome.ts`): a source ranks a repo when its card has a `rank` or
+`percentile` metric. Presence, membership, score and count cards ("listed or scored") render
+as cards, but never make a page `ranked` (indexable): a repo only Star History, LibHunt,
+Scorecard or ecosyste.ms know keeps the not-ranked (or unverified) outcome, with the line
+"N more sources list or score it without ranking it: …" and their cards under "Sources
+checked". The tally and summary count only ranking sources ("Ranked in 1 of 6 sources · 3
+list or score it · 2 not ranked"). Presence metrics (`Metric.presence`) render as "Listed"
+plus their text and are never "At a glance" tiles.
+
+### See also
+
+`src/results/see-also.ts` adds two links to every results page (ranked, not ranked,
+unavailable), in a small "See also" section worded as pointers ("They are pointers, not
+rankings: Git Ranking did not check them."): the Star History chart
+(`https://www.star-history.com/?repos=<owner>%2F<repo>&type=date`) and GitHub Trending for
+the repo's primary language (`language` from `GET /repos`; Linguist's `default_alias`,
+`C++` -> `c++`, `C#` -> `c%23`), or `https://github.com/trending` when the language is
+unknown or its slug uncertain. Plain escaped links, styles in `public/styles.css`.
+
+### Subrequest budget
+
+The Free plan allows 50 subrequests per request, Cache API calls included
+([limits](https://developers.cloudflare.com/workers/platform/limits/)). Worst case for one
+uncached page, measured by `test/external-sources-page.test.ts` (GitHub App with a 401 and a
+re-mint, a rename 301, a low budget recorded, every source missing its cache, EvanLi's file
+for today not out yet): **31** = 12 fetches (2 mints, 3 GitHub API calls, 7 source requests)
+
+- 9 cache matches (page, identity, App budget, 6 sources) + 10 cache puts (6 sources, 2
+  identity entries, budget, page). A 401 on the rename target instead could add one more API
+  call (32). A page-cache hit costs 1. Each new source adds up to 3 (match, fetch, put).
 
 ## Configuration
 
@@ -358,7 +438,7 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     both); below 640 px figure lines stack value over label and the masthead keeps only the
     live-source link. No collapsible sections.
   - The header "Preview" badge and the footer "More ranking sources are coming soon." copy
-    stay. Live pages add "Only 1 ranking source is connected so far; more are coming." under
+    stay. Live pages add "N ranking sources are connected so far; more are coming." under
     the summary line and never show the "Sample data" banner.
 - **Theme: "Broadsheet"** (user decision, from the redesign mockups): editorial minimalism on
   every page. Fraunces (display, figures, italics), IBM Plex Sans (text) and IBM Plex Mono
@@ -372,7 +452,8 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   The homepage shows the hub → ranking swap as a proofreader's correction.
 - **First source:** Rising Repos, looked up live per request with the Cache API (see
   [Rising Repos](#rising-repos-first-source)). With GitHub credentials the repo header also shows
-  GitHub's description, stars and an "Archived" tag (see [GitHub identity](#github-identity));
+  GitHub's description, primary language, stars and an "Archived" tag (see
+  [GitHub identity](#github-identity));
   without one, owner/repo and "View on GitHub" only.
 
 ## Repo page outcomes
@@ -383,11 +464,11 @@ the single table of statuses, lifetimes and robots directives:
 
 | Outcome                                                          | Status | Edge TTL   | Browser `Cache-Control` | Robots                            |
 | ---------------------------------------------------------------- | ------ | ---------- | ----------------------- | --------------------------------- |
-| `ranked`, every source answered                                  | 200    | 30 min     | `public, max-age=60`    | indexable, `rel=canonical`        |
+| `ranked` (a position metric), every source answered              | 200    | 30 min     | `public, max-age=60`    | indexable, `rel=canonical`        |
 | `ranked`, a source failed or timed out                           | 200    | 60 s       | `no-store`              | indexable, `rel=canonical`        |
 | `ranked`, GitHub could not answer                                | 200    | 5 min      | `public, max-age=60`    | indexable, `rel=canonical`        |
-| `not-ranked` (GitHub: exists; every source: not listed)          | 200    | 1 h        | `public, max-age=60`    | `noindex` (meta + `X-Robots-Tag`) |
-| `unverified` (no token; every source: not listed)                | 200    | 1 h        | `public, max-age=60`    | `noindex`                         |
+| `not-ranked` (GitHub: exists; none ranks it)                     | 200    | 1 h        | `public, max-age=60`    | `noindex` (meta + `X-Robots-Tag`) |
+| `unverified` (no token; none ranks it)                           | 200    | 1 h        | `public, max-age=60`    | `noindex`                         |
 | `unverified`, GitHub could not answer                            | 200    | 5 min      | `public, max-age=60`    | `noindex`                         |
 | `unavailable` (nothing ranked, a source failed)                  | 200    | 60 s       | `no-store`              | `noindex`                         |
 | `not-found`: GitHub 404 or private (also when a source lists it) | 404    | 1 h        | `public, max-age=60`    | `noindex`                         |
@@ -399,7 +480,10 @@ the single table of statuses, lifetimes and robots directives:
   with their dates, why that is normal, a "View <owner>/<repo> on GitHub" link and, unless
   GitHub confirmed the repository (`not-ranked`), "We haven’t confirmed that
   github.com/<owner>/<repo> exists; check the spelling if you expected a page." The "Not listed
-  in" line stays. A page where a source failed never says "not ranked": it says
+  in" line stays. Sources that list or score the repo without ranking it add "N more sources
+  list or score it without ranking it: …. See below." and keep their cards (see
+  [Ranked means a position](#ranked-means-a-position)). A page where a source failed never
+  says "not ranked": it says
   "<owner>/<repo> couldn’t be checked right now."
 - **GitHub 404 copy:** "We couldn’t find <owner>/<repo> on GitHub. It may be misspelled,
   private or deleted.", the lookup form prefilled with the name, and (D6) "Previously listed by
@@ -417,7 +501,7 @@ the single table of statuses, lifetimes and robots directives:
   (the entry keeps the target path; the `Location` is built on the request's origin). A stored
   entry keeps the body, status and outcome; the visitor headers are rebuilt from the outcome on
   every hit. Each spelling of a path has its own entry. Cache failures count as a miss. Bump
-  `PAGE_CACHE_VERSION` (`src/page-cache.ts`, now "3") when stored pages could no longer be
+  `PAGE_CACHE_VERSION` (`src/page-cache.ts`, now "4") when stored pages could no longer be
   served.
 - **Page deadline:** 2.5 s (`PAGE_DEADLINE_MS`, `src/rankings/registry.ts`), through an
   injectable timer so tests use fake timers. GitHub's lookup races the same deadline (a late
@@ -515,8 +599,10 @@ a GitHub credit line).
 
 ## Open decisions
 
-1. **Ranking sources.** Rising Repos is connected (above). Which other external lists or sites to include, and how to get each one's data
-   (official API, published dataset, scraping and its terms of use).
+1. **Ranking sources.** Connected: Rising Repos, EvanLi/Github-Ranking, Star History,
+   LibHunt, OpenSSF Scorecard and Ecosyste.ms Awesome (above). Still open: further sources;
+   fetching github.com/trending (link only until the user decides); asking Star History
+   before showing its rank number.
 2. **Fetching model.** Scheduled crawls of list-only sources run in GitHub Actions (decided,
    above). Still open: the per-source plan (which sources, schedule, parsing, how Actions
    authenticates to push to Cloudflare). Per-repo APIs are looked up live per request with the
@@ -552,4 +638,5 @@ a GitHub credit line).
 11. **Evals / regression suite.** Recorded-fixture tests per source and end-to-end repo-page
     tests now run in `npm run check` (so they gate every merge). Still open: what else to
     add, and whether live contract checks (`npm run contract:risingrepos`,
-    `npm run contract:github`) run on a schedule.
+    `contract:evanli`, `contract:star-history`, `contract:libhunt`, `contract:scorecard`,
+    `contract:awesome`, `npm run contract:github`) run on a schedule.

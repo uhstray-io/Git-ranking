@@ -11,8 +11,10 @@ Canonical instructions for AI coding agents (and humans) working in this reposit
 GitHub repositories, and where that repo sits on each.
 
 Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
-validation work, and **one ranking source is connected: Rising Repos** (owned by the user), looked
-up live per request with an edge cache. Every valid `/<owner>/<repo>` gets a page: ranked,
+validation work, and **six sources are connected**, each looked up live per request with an edge
+cache: Rising Repos (owned by the user) and EvanLi/Github-Ranking rank repos; Star History,
+LibHunt, OpenSSF Scorecard and Ecosyste.ms Awesome list or score them (a page is "ranked" only
+on a position, `ranksRepo` in `src/outcome.ts`). Every valid `/<owner>/<repo>` gets a page: ranked,
 "not ranked yet", "couldn't be checked", a 404 or a 301 to GitHub's name (Phases 1 and 2 of
 [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) are done). Phase 2 is active in
 production: since 2026-12-26 the Worker calls GitHub as the site's GitHub App
@@ -36,8 +38,9 @@ src/
                         repo-redirect | robots | preview-* | not-found, and
                         wwwRedirectTarget() (both pure)
   outcome.ts            classify(outcomes, identity) a repo page (ranked | not-ranked |
-                        unverified | unavailable | not-found | redirect), policyFor():
-                        status, edge TTL, browser Cache-Control, robots (pure)
+                        unverified | unavailable | not-found | redirect), ranksRepo() (a
+                        position metric), policyFor(): status, edge TTL, browser
+                        Cache-Control, robots (pure)
   page-cache.ts         Edge cache of rendered repo pages (key ignores the query string)
   seo.ts                renderRobotsTxt() (served at /robots.txt by the Worker)
   security.ts           Security headers (CSP, HSTS, ...) set on every response
@@ -54,16 +57,24 @@ src/
   html.ts               escapeHtml()
   rankings/
     types.ts            RankingSource contract, RankingLookup/RankingOutcome, ResponseCache
-    registry.ts         rankingSources ([risingRepos]) and lookupAll() (failure isolation)
+    registry.ts         rankingSources (the six below) and lookupAll() (failure isolation)
     errors.ts           SourceUnavailableError (visitor-safe reason) and the generic message
     cache.ts            Edge cache of upstream answers (TTL from Cache-Control, else 1 hour)
+    upstream.ts         One upstream request (User-Agent, timeout, manual redirects), bounded
+                        body reads, visitor-safe failure messages
     sources/
       risingrepos.ts    Rising Repos: /api/repo lookup, parser, metrics mapping
+      evanli.ts         EvanLi/Github-Ranking: daily top-100 CSV, ranks per list
+      starhistory.ts    Star History: has a repo page (presence; never its rank number)
+      libhunt.ts        LibHunt: tracked or not (HEAD)
+      scorecard.ts      OpenSSF Scorecard: score out of 10
+      awesome.ts        Ecosyste.ms Awesome: in at least one awesome list (read-only /lists)
   results/              Results page (live repo page and previews)
     model.ts            ResultsPageModel view model (cards, metrics, freshness, licenses)
     build.ts            buildResultsPage(repo, outcomes, now): outcomes -> model (pure)
     rules.ts            Pure display rules: staleness, highlight selection, card order
     render.ts           renderResultsPage(model)
+    see-also.ts         "See also" links: Star History chart, GitHub Trending (pointers only)
   preview/              Dev-only design previews (PREVIEW_ROUTES="true" only)
     fixtures.ts         SAMPLE results-page models; previews and tests only
     pages.ts            /__preview index and /__preview/results/<variant>
@@ -75,6 +86,8 @@ test/                   Vitest tests (run inside workerd); own tsconfig.json
   fixtures/risingrepos/ Recorded live Rising Repos answers (verbatim) used by the tests
   fixtures/github/      Recorded GitHub API answers (constructed ones say so in "note";
                         app-token-*.json are constructed mint answers)
+  fixtures/<id>/        Recorded answers of each other source (any trimming noted in "note")
+  external-sources-page.test.ts  Every source end to end, and the subrequest budget
   github-app*.test.ts   GitHub App unit tests and repo pages with the App (generated keys)
   sources/              One test file per ranking source
   contract/             Live contract checks (npm run contract:*; never in npm run check)
@@ -105,6 +118,7 @@ Requires Node.js >= 22.19 (CI uses Node 24, see `.nvmrc`) and npm.
 | Build bundle without deploying              | `npm run build` (writes `dist/`)           |
 | Live Rising Repos contract check (network)  | `npm run contract:risingrepos`             |
 | Live GitHub API contract check (network)    | `npm run contract:github`                  |
+| Live checks of the other sources (network)  | `npm run contract:<id>` (see below)        |
 | Live GitHub App contract check (network)    | `npm run contract:github-app`              |
 
 `npm run check` = `types:check` + `typecheck` + `lint` + `format:check` + `test`. CI runs exactly
@@ -207,6 +221,19 @@ rules in them; agents still never store secrets themselves.
   records are per credential kind (`budgetCacheKey("app" | "pat")`); never let them mix. Tests stub GitHub with `stubGitHub` and the recordings in
   `test/fixtures/github/`; record new ones sparingly and keep only content, caching, location
   and rate-limit headers (no request ids, dates or anything identifying).
+- Other live checks: `npm run contract:evanli`, `contract:star-history`, `contract:libhunt`,
+  `contract:scorecard` and `contract:awesome` (a handful of requests each; never in
+  `npm run check`).
+- **GitHub Trending:** never fetch or parse github.com/trending (in code, tests or probes) until
+  the user decides whether automated access fits GitHub's Acceptable Use Policies. It is only a
+  "See also" link (`src/results/see-also.ts`); a real check would be a normal `RankingSource`.
+- **ecosyste.ms:** never call `/api/v1/projects/lookup` (it creates a record for any URL), in
+  code, tests or probes, and never send an email address (no polite pool).
+- **Star History:** show presence and a link only, never its rank number, until the user has
+  asked Star History.
+- **Subrequests:** an uncached page must stay under about 40 subrequests (Free plan: 50, Cache
+  API calls included); `test/external-sources-page.test.ts` counts the worst case. Each source
+  costs up to 3 (cache match, fetch, put).
 - Rising Repos (`src/rankings/sources/risingrepos.ts`): the user's own site. Read its docs in the
   local checkouts `A:\Claude\rising-repos-api` and `A:\Claude\rising-repos-site` but never
   modify, commit to or build in them. Probe the live API sparingly (it rate limits /api/ per IP),

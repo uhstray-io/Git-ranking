@@ -19,6 +19,26 @@ predicts. It has a per-repo lookup (**Y**, `GET /api/repo/<owner>/<name>?format=
 Ranking's first source; details in
 [architecture.md, "Rising Repos"](../architecture.md#rising-repos-first-source).
 
+**Addendum (2026-12-26): five more sources integrated.** Chosen by the user and wired in as
+live, per-request sources with only the Cache API (no database, no cron); facts re-checked live
+the same day with a few requests per site. Details in
+[architecture.md, "External sources"](../architecture.md#external-sources-live-per-request).
+
+- **EvanLi/Github-Ranking:** the daily CSV is fetched live (today's, else yesterday's; it is
+  committed at about 04:07 UTC), cached 6 h under one key, and indexed once per isolate. Its
+  ranks are `rank` metrics ("#22 of 100 · Most stars on GitHub"). Contrary to item 4 below,
+  parsing it fits the Free plan: reading only rank, item and repo_url with `indexOf` takes
+  about 1 ms of CPU in workerd (measured locally; first parse up to 3 ms).
+- **Star History:** presence only (`GET /<owner>/<repo>/`, lowercased; the `<title>` tells a
+  page from a soft 404, which other casing gets). The rank number is not shown.
+- **LibHunt:** presence only, by `HEAD /r/<owner>/<repo>` (200 or 404, no body).
+- **OpenSSF Scorecard:** the aggregate score per repo; not rename-aware, case-sensitive.
+- **awesome.ecosyste.ms:** presence via the read-only `/projects/<slug>/lists?per_page=1`
+  (a lookup-created record has no lists; no total count is given, so "at least one list").
+  `/projects/lookup` creates records and is never called.
+- **GitHub Trending:** not fetched (the Acceptable Use question is the user's); a "See also"
+  link to the language's trending page instead.
+
 ---
 
 ## 1. Summary table

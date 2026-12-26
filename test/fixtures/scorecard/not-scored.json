@@ -1,0 +1,14 @@
+{
+  "note": "No score under this name: 404 with an empty body. Scorecard is not rename-aware: react/react (GitHub's current name) is 404 while the old name facebook/react is 200. Headers: caching only (the 404 has no content type).",
+  "recordedAt": "2026-12-26T09:55:00Z",
+  "request": {
+    "url": "https://api.scorecard.dev/projects/github.com/react/react"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "cache-control": "max-age=600"
+    },
+    "body": ""
+  }
+}

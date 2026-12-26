@@ -1,0 +1,15 @@
+{
+  "note": "A scored repository under the name Scorecard knows (GitHub now calls it react/react): 200 JSON. TRIMMED: the answer is 57 KB; kept verbatim are date, repo, scorecard and score (what the parser reads) and the first of its 14 checks, in the original key order. Headers: content and caching only.",
+  "recordedAt": "2026-12-26T09:55:00Z",
+  "request": {
+    "url": "https://api.scorecard.dev/projects/github.com/facebook/react"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "cache-control": "max-age=600"
+    },
+    "body": "{\"date\":\"2026-12-14\",\"repo\":{\"name\":\"github.com/facebook/react\",\"commit\":\"bd1b10d8245dafb4aa78bd459ea546464fd0faa0\"},\"scorecard\":{\"version\":\"v5.7.0\",\"commit\":\"d7552fb3cdc05e9f6426177d3328887304fce554\"},\"score\":7.3,\"checks\":[{\"name\":\"Maintained\",\"score\":10,\"reason\":\"30 commit(s) and 0 issue activity found in the last 90 days -- score normalized to 10\",\"details\":null,\"documentation\":{\"url\":\"https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained\",\"short\":\"Determines if the project is \\\"actively maintained\\\".\"}}]}"
+  }
+}

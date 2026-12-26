@@ -2,7 +2,9 @@
 
 Status: scaffold, deployed from `main` to https://gitranking.com (see [Deployment](#deployment)).
 This document describes the intended shape. Anything under
-[Open decisions](#open-decisions) is deliberately not implemented yet.
+[Open decisions](#open-decisions) is deliberately not implemented yet. How every repository
+gets a page is planned in [plans/every-repo-page.md](plans/every-repo-page.md); Phase 1 is
+implemented (see [Repo page outcomes](#repo-page-outcomes)).
 
 ## Request flow
 
@@ -23,22 +25,32 @@ Worker: src/index.ts  handleRequest()
                               valid   → 302 to /<owner>/<repo> (same origin as the request)
                               invalid → homepage re-rendered with an inline error (400)
         "/<owner>/<repo>" → repo  (validated by parseRepoPath, src/github.ts)
+        "/<owner>/<repo>/<more>" → 301 to /<owner>/<repo>, same origin, query dropped
+                            (parseDeepRepoPath: issues, tree/main/..., blob/...; no I/O)
+        "/robots.txt"     → served by the Worker (src/seo.ts)
         "/__preview", "/__preview/results/<variant>"
                           → dev-only design previews with sample data, matched only when
                             env.PREVIEW_ROUTES === "true" ("false" in wrangler.jsonc, so 404
                             in production); src/preview/
         anything else     → a file in public/ via env.ASSETS.fetch (e.g. /styles.css),
                             or not-found (404) if there is none
-   3. repo route: lookupAll(repo, rankingSources, ctx)   src/rankings/registry.ts
+   3. repo route: page cache first                       src/page-cache.ts
+        key = PUBLIC_ORIGIN/<owner>/<repo> (typed casing) + html|json + version; the
+        query string is never part of it. A hit is served with no upstream call.
+   4. miss: lookupAll(repo, rankingSources, ctx, { deadline })   src/rankings/registry.ts
         ctx = { env, fetch, cache: caches.default, now } (all injectable via handleRequest)
         queries every RankingSource concurrently; one failing source becomes an
-        "error" outcome with a visitor-safe message instead of failing the page.
+        "error" outcome with a visitor-safe message instead of failing the page. A source
+        still running at the 2.5 s page deadline becomes "<name> did not answer in time."
         Today: Rising Repos only (see "Rising Repos" below)
-   4. Render  buildResultsPage(repo, outcomes, now)   src/results/build.ts  (pure)
-              renderResultsPage(model)               src/results/render.ts (HTML)
-        or JSON ({ repo, rankings: outcomes }) when the client sends Accept: application/json
+   5. classify(outcomes) → ranked | unverified | unavailable      src/outcome.ts (pure)
+      Render  buildResultsPage(repo, outcomes, now)   src/results/build.ts  (pure)
+              renderResultsPage(model, { canonicalUrl, noindex })   src/results/render.ts
+        or JSON ({ outcome, repo, rankings }) when the client sends Accept: application/json
         without text/html
-   5. withSecurityHeaders(response)          src/security.ts
+      policyFor(outcome) sets the status, browser Cache-Control and X-Robots-Tag; the page
+      is stored with the outcome's edge TTL (ctx.waitUntil)
+   6. withSecurityHeaders(response)          src/security.ts
         on every response: pages, JSON, redirects, errors and static files
 ```
 
@@ -49,8 +61,11 @@ Worker: src/index.ts  handleRequest()
 - Owner: 1–39 ASCII letters, digits or single hyphens; no leading or trailing hyphen.
 - Repo: 1–100 ASCII letters, digits, `.`, `-`, `_`; not `.` or `..`.
 - Casing is preserved as typed (GitHub itself is case-insensitive).
-- Anything else gets 404, including deeper GitHub paths such as `/<owner>/<repo>/issues`
-  (see open decisions).
+- Deeper GitHub paths (`/<owner>/<repo>/issues`, `/tree/main/...`, anything after a valid
+  owner and repo) get a 301 to `/<owner>/<repo>` on the same origin, without the query string
+  (decision D3 of the plan). Static files, `/lookup` and `/__preview` are never redirected:
+  their first segment is not a valid owner.
+- Anything else gets 404 (`noindex`).
 
 ### Lookup form
 
@@ -67,7 +82,7 @@ the security headers cover asset paths too: matching files alone looks only at t
 the hostname
 ([docs](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)).
 Routes win; a file is served through the `ASSETS` binding only when no route matched. Keep
-assets at the top level of `public/` with a file extension (`/styles.css`, `/robots.txt`).
+assets at the top level of `public/` with a file extension (`/styles.css`, `/favicon.svg`).
 Owner names cannot contain `.`, so those paths never collide with `/<owner>/<repo>`. Never add
 asset sub-directories such as `/assets/...`: the repo route would take those paths.
 
@@ -96,18 +111,21 @@ deliberately.
 
 ## Module boundaries
 
-| Module                     | Responsibility                                         | May depend on                     |
-| -------------------------- | ------------------------------------------------------ | --------------------------------- |
-| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing           | nothing                           |
-| `src/router.ts`            | URL → `Route` (pure, no I/O)                           | `github`                          |
-| `src/rankings/types.ts`    | `RankingSource` contract and result types              | `github`, `results/model` (types) |
-| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation  | `rankings/*`                      |
-| `src/rankings/cache.ts`    | Edge cache of upstream answers via `ResponseCache`     | `rankings/types`                  |
-| `src/rankings/sources/*`   | One ranking source each; I/O only through `ctx`        | `rankings/*`, `github`            |
-| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                    | `github`, `router`, types         |
-| `src/results/`             | Results-page model, outcomes -> model, rules, renderer | `github`, `pages`, types          |
-| `src/preview/`             | Dev-only previews and SAMPLE fixtures                  | `results`, `pages`                |
-| `src/index.ts`             | Worker entry: HTTP concerns, wiring                    | everything above                  |
+| Module                     | Responsibility                                         | May depend on                       |
+| -------------------------- | ------------------------------------------------------ | ----------------------------------- |
+| `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing           | nothing                             |
+| `src/router.ts`            | URL → `Route` (pure, no I/O)                           | `github`                            |
+| `src/outcome.ts`           | Page outcome, status/TTL/robots policy, canonical name | `github`, `rankings/types`          |
+| `src/page-cache.ts`        | Edge cache of rendered repo pages                      | `outcome`, `rankings/types`         |
+| `src/seo.ts`               | `robots.txt` text (pure)                               | `router`                            |
+| `src/rankings/types.ts`    | `RankingSource` contract and result types              | `github`, `results/model` (types)   |
+| `src/rankings/registry.ts` | List of sources, `lookupAll()` with failure isolation  | `rankings/*`                        |
+| `src/rankings/cache.ts`    | Edge cache of upstream answers via `ResponseCache`     | `rankings/types`                    |
+| `src/rankings/sources/*`   | One ranking source each; I/O only through `ctx`        | `rankings/*`, `github`              |
+| `src/pages.ts`, `html.ts`  | Rendering only; every value escaped                    | `github`, `router`, types           |
+| `src/results/`             | Results-page model, outcomes -> model, rules, renderer | `github`, `pages`, `outcome`, types |
+| `src/preview/`             | Dev-only previews and SAMPLE fixtures                  | `results`, `pages`                  |
+| `src/index.ts`             | Worker entry: HTTP concerns, wiring                    | everything above                    |
 
 Rules: parsing and routing stay pure; network and storage access goes through dependencies
 passed in (`RankingLookupContext`: `fetch`, `cache`, `now`), so tests never hit the network.
@@ -173,8 +191,10 @@ rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers 
   the `/days/<day>/` URL ourselves would bypass that.
 - **License:** none stated in the Rising Repos docs, so "License not stated"; credited as
   "Data from Rising Repos".
-- **Requests:** `User-Agent: GitRanking/0.1 (+https://gitranking.com)`, `Accept:
-application/json`, `redirect: manual`, 3 s timeout (`AbortSignal.timeout`).
+- **Requests:** `User-Agent: GitRanking/0.1 (+<PUBLIC_ORIGIN>)` (`userAgent()`, today
+  `+https://gitranking.com`), `Accept: application/json`, `redirect: manual`, 3 s timeout
+  (`AbortSignal.timeout`). The 2.5 s page deadline comes first, so a hung Rising Repos shows
+  as "Rising Repos did not answer in time." after 2.5 s.
 - **Failures** (all shown as an "Unavailable" card with a short reason, never cached): timeout,
   network error, 403, 429, 5xx, any other status (including redirects), an unreadable or
   unexpectedly shaped answer.
@@ -295,6 +315,43 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
   [Rising Repos](#rising-repos-first-source)). The repo header shows owner/repo and "View on
   GitHub" only: no GitHub API call (no token yet), so no stars, description or topics.
 
+## Repo page outcomes
+
+Phase 1 of [plans/every-repo-page.md](plans/every-repo-page.md) (decisions D1–D4 and D7 with the
+plan's defaults, approved by the user). `src/outcome.ts` classifies each page; `policyFor` is
+the single table of statuses, lifetimes and robots directives:
+
+| Outcome                                         | Status | Edge TTL   | Browser `Cache-Control` | Robots                            |
+| ----------------------------------------------- | ------ | ---------- | ----------------------- | --------------------------------- |
+| `ranked`, every source answered                 | 200    | 30 min     | `public, max-age=60`    | indexable, `rel=canonical`        |
+| `ranked`, a source failed or timed out          | 200    | 60 s       | `no-store`              | indexable, `rel=canonical`        |
+| `unverified` (every source: not listed)         | 200    | 1 h        | `public, max-age=60`    | `noindex` (meta + `X-Robots-Tag`) |
+| `unavailable` (nothing ranked, a source failed) | 200    | 60 s       | `no-store`              | `noindex`                         |
+| 404 (invalid path)                              | 404    | not stored | `public, max-age=60`    | `noindex`                         |
+| 301 (deep GitHub path)                          | 301    | not stored | `public, max-age=3600`  | n/a                               |
+
+- **Not ranked copy:** "Sorry, this repository has not been ranked yet.", the sources checked
+  with their dates, why that is normal, a "View <owner>/<repo> on GitHub" link and, until a
+  GitHub lookup exists (Phase 2), "We haven’t confirmed that github.com/<owner>/<repo> exists;
+  check the spelling if you expected a page." The "Not listed in" line stays. A page where a
+  source failed never says "not ranked": it says "<owner>/<repo> couldn’t be checked right now."
+- **Canonical:** ranked pages link `rel=canonical` to `<PUBLIC_ORIGIN>/<owner>/<repo>` in the
+  spelling the first ranking source lists (`RankingEntry.listedAs`) when it names the same repo
+  ignoring case, else as typed. Phase 2 replaces this with a 301 to GitHub's `full_name`.
+- **JSON** carries `"outcome"` and is always `X-Robots-Tag: noindex`. Repo responses send
+  `Vary: Accept` and `X-Gitranking-Cache: hit|miss`.
+- **Page cache:** `caches.default`, per data centre. Only repo pages are stored (404s and
+  redirects need no I/O). A stored entry keeps the body, status and outcome; the visitor
+  headers are rebuilt from the outcome on every hit. Cache failures count as a miss. Bump
+  `PAGE_CACHE_VERSION` (`src/page-cache.ts`) when stored pages could no longer be served.
+- **Page deadline:** 2.5 s (`PAGE_DEADLINE_MS`, `src/rankings/registry.ts`), through an
+  injectable timer so tests use fake timers. The timer is cancelled once every source has
+  answered.
+- **robots.txt** (`src/seo.ts`): `User-agent: *`, `Disallow: /lookup$`, `Disallow: /lookup?`,
+  `Disallow: /__preview`, `Allow: /`. `/lookup` is never a bare prefix, so owners named
+  `lookup…` stay crawlable; repo paths are never disallowed (crawlers must see `noindex`). No
+  `Sitemap:` line until the sitemap exists (Phase 3).
+
 ## Open decisions
 
 1. **Ranking sources.** Rising Repos is connected (above). Which other external lists or sites to include, and how to get each one's data
@@ -317,10 +374,11 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
    `.button`, `.field-*`) live in `public/styles.css`. The results-page design is decided (above,
    "Results page design") and can be viewed with sample data at the dev-only `/__preview` routes
    (README "Design previews"); it is wired into the production repo page.
-6. **Deep GitHub paths.** Whether `/<owner>/<repo>/issues` and similar should redirect to
-   `/<owner>/<repo>` instead of 404.
-7. **Name canonicalization.** Whether to redirect to GitHub's canonical casing or follow
-   renamed repos, which needs a GitHub lookup.
+6. **Deep GitHub paths.** Decided (plan D3): 301 to `/<owner>/<repo>`, see
+   [Path rules](#path-rules).
+7. **Name canonicalization.** Phase 1 (plan D4): `rel=canonical` to the source-listed spelling.
+   Still open until Phase 2 (needs a GitHub token): the 301 to GitHub's `full_name` casing and
+   following renamed repos.
 8. **Legacy owner names.** The validator applies GitHub's current signup rules. If older
    accounts exist that break them (for example with consecutive hyphens; not verified), their
    pages would 404. Loosen the rule if that turns out to matter.

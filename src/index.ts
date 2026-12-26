@@ -17,7 +17,14 @@ import type { WorkerEnv } from "./env";
 import { githubUrl, type RepoRef } from "./github";
 import { resolveRepo, type GitHubRepo, type RepoIdentity } from "./github-api";
 import { appCredential, installationTokens, type InstallationTokens } from "./github-app";
-import { canonicalRepo, classify, policyFor, REDIRECT_POLICY, type ServePolicy } from "./outcome";
+import {
+  canonicalRepo,
+  classify,
+  policyFor,
+  ranksRepo,
+  REDIRECT_POLICY,
+  type ServePolicy,
+} from "./outcome";
 import { pageCacheKey, readPage, writePage, type CachedPage } from "./page-cache";
 import { lookupErrorMessage, renderHome, renderNotFound, renderRepoNotFound } from "./pages";
 import { PREVIEW_VARIANTS } from "./preview/fixtures";
@@ -225,7 +232,7 @@ async function buildRepoPage(
       now: deps.now,
     },
     // Budget running low: spend a call only on a repo that some source ranks (plan §8).
-    { whenBudgetLow: () => lookups.then((all) => all.some((o) => o.status === "ranked")) },
+    { whenBudgetLow: () => lookups.then((all) => all.some(ranksRepo)) },
   );
   const [outcomes, identity] = await Promise.all([
     lookups,

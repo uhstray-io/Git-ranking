@@ -29,6 +29,22 @@ export interface ResultsPageModel {
   readonly sample: boolean;
   /** Plain-text note under the summary line, e.g. how many sources are connected so far. */
   readonly coverageNote?: string;
+  /**
+   * Links that exist for every repository (its star chart, GitHub Trending), shown under
+   * "See also". Pointers only: nothing was checked, so they never claim anything about the
+   * repo (src/results/see-also.ts).
+   */
+  readonly seeAlso?: readonly SeeAlsoLink[];
+}
+
+/** One "See also" link. */
+export interface SeeAlsoLink {
+  /** Link text, e.g. "Star history chart". Plain text. */
+  readonly name: string;
+  /** An absolute https URL. */
+  readonly url: string;
+  /** What is behind the link, e.g. "Stars over time, on Star History". Plain text. */
+  readonly note: string;
 }
 
 /** Repository header. Everything except owner/repo is optional (it needs a GitHub lookup). */
@@ -149,6 +165,13 @@ export type Metric =
       readonly items: readonly ListItem[];
       /** Categories or headings the repo is listed under. */
       readonly categories?: readonly string[];
+      /**
+       * Presence only: the source shows that it lists the repo (it has a page for it, tracks
+       * it, or has it in at least one list) but gives no count worth showing. The metric then
+       * renders as this text, e.g. "Has a Star History page", instead of `count` and `noun`
+       * (`count` is 1, the least it can be), and is never an "At a glance" tile. Plain text.
+       */
+      readonly presence?: string;
     }
   | {
       readonly kind: "count";
@@ -179,7 +202,13 @@ interface ResultBase {
   readonly measured: string;
 }
 
-/** Outcome of one source for one repo, as displayed. Mirrors `RankingOutcome`'s statuses. */
+/**
+ * Outcome of one source for one repo, as displayed. Mirrors `RankingOutcome`'s statuses.
+ *
+ * "ranked" means the source answered with something to show (a card). Whether that ranks the
+ * repo, i.e. gives it a position, is decided by its metrics (`ranksRepo`, src/outcome.ts):
+ * a card with only presence, membership or score metrics lists the repo without ranking it.
+ */
 export type SourceResult =
   | (ResultBase & {
       readonly status: "ranked";

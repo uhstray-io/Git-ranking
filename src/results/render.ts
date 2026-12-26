@@ -16,7 +16,7 @@
  */
 import { githubUrl } from "../github";
 import { escapeHtml } from "../html";
-import { classify } from "../outcome";
+import { classify, ranksRepo } from "../outcome";
 import { layout, renderLookupForm, SITE_NAME } from "../pages";
 import type {
   CardResult,
@@ -25,6 +25,7 @@ import type {
   RankedResult,
   ResultsPageModel,
   RepoSummary,
+  SeeAlsoLink,
   SourceInfo,
   SourceResult,
   UnrankedResult,
@@ -113,10 +114,20 @@ function countBy(results: readonly SourceResult[], status: SourceResult["status"
   return results.filter((r) => r.status === status).length;
 }
 
+/** Sources that rank the repo (a position metric, src/outcome.ts `ranksRepo`). */
+function countRanking(results: readonly SourceResult[]): number {
+  return results.filter(ranksRepo).length;
+}
+
+/** Sources with a card that does not rank the repo: they list or score it. */
+function listingOnly(results: readonly SourceResult[]): RankedResult[] {
+  return results.filter((r): r is RankedResult => r.status === "ranked" && !ranksRepo(r));
+}
+
 /** The ranked/total tally beside the repo name. */
 function renderTally(model: ResultsPageModel): string {
   const total = model.results.length;
-  const ranked = countBy(model.results, "ranked");
+  const ranked = countRanking(model.results);
   return `<div class="tally">
 <p class="tally-figure"><span class="tally-ranked">${integer.format(ranked)}</span>/${integer.format(total)}</p>
 <p class="tally-text">${ranked === 1 ? "source ranks" : "sources rank"} it, checked ${timeElement(model.generatedAt)}</p>
@@ -158,10 +169,15 @@ ${renderTally(model)}
 
 function renderSummaryLine(model: ResultsPageModel): string {
   const total = model.results.length;
-  const ranked = countBy(model.results, "ranked");
+  const ranked = countRanking(model.results);
   const parts = [
     `Ranked in <strong>${integer.format(ranked)}</strong> of ${integer.format(total)} ${total === 1 ? "source" : "sources"}`,
   ];
+  const listed = listingOnly(model.results).length;
+  if (listed > 0)
+    parts.push(
+      `${integer.format(listed)} ${listed === 1 ? "lists or scores" : "list or score"} it`,
+    );
   const unranked = countBy(model.results, "unranked");
   const pending = countBy(model.results, "pending");
   const errors = countBy(model.results, "error");
@@ -260,7 +276,9 @@ function metricParts(metric: Metric): MetricParts {
       };
     }
     case "membership":
-      return { value: integer.format(metric.count), label: escapeHtml(metric.noun), extra: "" };
+      return metric.presence === undefined
+        ? { value: integer.format(metric.count), label: escapeHtml(metric.noun), extra: "" }
+        : { value: "Listed", label: escapeHtml(metric.presence), extra: "" };
     case "count":
       return {
         value: escapeHtml(compact.format(metric.value)),
@@ -279,7 +297,8 @@ function renderMetric(metric: Metric): string {
   const { value, label, extra } = metricParts(metric);
   const top = isTopRank(metric);
   const marker = top ? ` <span class="top-marker">Top 3</span>` : "";
-  return `<li class="metric metric-${metric.kind}${top ? " metric-top" : ""}"><span class="metric-value">${value}</span><span class="metric-label">${label}${marker}</span>${extra}</li>`;
+  const presence = metric.kind === "membership" && metric.presence !== undefined;
+  return `<li class="metric metric-${metric.kind}${presence ? " metric-presence" : ""}${top ? " metric-top" : ""}"><span class="metric-value">${value}</span><span class="metric-label">${label}${marker}</span>${extra}</li>`;
 }
 
 /** The largest lists and the categories, under the metrics, for membership metrics. */
@@ -290,7 +309,7 @@ function renderMembershipDetails(metrics: readonly Metric[]): string {
       const items =
         m.items.length === 0
           ? ""
-          : `<p class="detail-label smallcaps">Largest ${escapeHtml(m.noun)}</p>
+          : `<p class="detail-label smallcaps">${m.presence === undefined ? `Largest ${escapeHtml(m.noun)}` : "Including"}</p>
 <ul class="list-items" role="list">${m.items
               .map((item) => {
                 const name =
@@ -630,12 +649,17 @@ function renderNotRanked(model: ResultsPageModel, unranked: readonly UnrankedRes
     model.repo.verified === true
       ? ""
       : `\n<p class="empty-state-unconfirmed">We haven’t confirmed that github.com/${escapeHtml(fullName)} exists; check the spelling if you expected a page.</p>`;
+  const listing = listingOnly(model.results);
+  const listed =
+    listing.length === 0
+      ? ""
+      : `\n<p class="empty-state-listed">${listing.length === 1 ? "One more source lists or scores it" : `${integer.format(listing.length)} more sources list or score it`} without ranking it: ${listing.map((r) => escapeHtml(r.source.name)).join(", ")}. See below.</p>`;
   return `<section class="outcome empty-state empty-state-not-ranked" aria-labelledby="outcome-title">
 <div class="outcome-main">
 ${outcomeRepoLine(model)}
 <h1 id="outcome-title" class="empty-state-title">${NOT_RANKED_HEADLINE_HTML}</h1>
 <div class="outcome-body">
-<p class="empty-state-checked">We checked ${sources}: ${unranked.map(checkedSource).join(", ")}. Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.</p>${unconfirmed}
+<p class="empty-state-checked">${count === 0 ? "None of the sources we checked ranks it." : `We checked ${sources}: ${unranked.map(checkedSource).join(", ")}.`} Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.</p>${listed}${unconfirmed}
 </div>
 <p class="outcome-actions empty-state-github">${externalLink(githubUrl(model.repo), `View ${fullName} on GitHub`, "btn", ARROW_OUT)}<a class="btn btn-line" href="#q">Look up another</a></p>
 </div>
@@ -650,7 +674,7 @@ function renderUnavailable(model: ResultsPageModel, ordered: OrderedResults): st
   const text =
     total === 0
       ? "No ranking sources were checked."
-      : ordered.unranked.length > 0
+      : ordered.unranked.length + listingOnly(model.results).length > 0
         ? "Not every source could be checked right now, so this is not a final answer yet."
         : total === 1
           ? "The only source could not be checked right now, so this says nothing about the repository yet."
@@ -678,7 +702,7 @@ function renderResults(
   summary?: string,
 ): string {
   const now = model.generatedAt;
-  const anyRanked = ordered.ranked.length + ordered.stale.length > 0;
+  const anyRanked = [...ordered.ranked, ...ordered.stale].some(ranksRepo);
   const total = model.results.length;
   const cards = [...ordered.ranked, ...ordered.stale, ...ordered.other].map((r) =>
     renderCard(r, now, total > 1, numbers),
@@ -700,6 +724,29 @@ function renderResults(
 <div class="section-head">
 <h2 id="results-title">${anyRanked ? "Rankings by source" : "Sources checked"}</h2>${intro}
 </div>${list}
+</section>`;
+}
+
+/**
+ * "See also": links that exist for every repository (src/results/see-also.ts). Plain links,
+ * worded as pointers: nothing behind them was checked.
+ */
+function renderSeeAlso(links: readonly SeeAlsoLink[] | undefined): string {
+  if (links === undefined || links.length === 0) return "";
+  const items = links.map(
+    (link) =>
+      `<li>${externalLink(link.url, link.name, "see-also-name", ARROW_OUT)}<span class="list-item-detail">${escapeHtml(link.note)}</span></li>`,
+  );
+  return `\n<section class="section see-also" aria-labelledby="see-also-title">
+<div class="section-head">
+<h2 id="see-also-title">See also</h2>
+<p>Pages every repository has. They are pointers, not rankings: Git Ranking did not check them.</p>
+</div>
+<div class="section-body">
+<ul class="list-items see-also-list" role="list">
+${items.join("\n")}
+</ul>
+</div>
 </section>`;
 }
 
@@ -751,7 +798,7 @@ ${
   outcome === "ranked"
     ? `${renderSummary(model)}\n${renderResults(model, ordered, numbers)}`
     : renderResults(model, ordered, numbers, renderSummaryLine(model))
-}${lookup}
+}${renderSeeAlso(model.seeAlso)}${lookup}
 ${renderSourcesSection(unique, numbers, withCards, model.repo.verified === true && !model.sample)}`,
   );
 }

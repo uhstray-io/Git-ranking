@@ -131,7 +131,8 @@ function candidate(sourceId: string, metric: Metric): Candidate | undefined {
     case "percentile":
       return { tier: 1, metric };
     case "membership":
-      return metric.count > 0 ? { tier: 2, metric } : undefined;
+      // Presence alone ("Has a Star History page") is a fact for the card, not a figure.
+      return metric.count > 0 && metric.presence === undefined ? { tier: 2, metric } : undefined;
     case "score":
       // Open-ended scores are not comparable across sources: never highlighted.
       return metric.max !== undefined && metric.max > 0 ? { tier: 3, metric } : undefined;
@@ -265,8 +266,8 @@ const TIERS: readonly Tier[] = [0, 1, 2, 3];
  * 2. Slots left over (a kind had no eligible metric) go to the remaining sources' best
  *    metrics, by the same priority as the cards, still one per source.
  *
- * Counts and open-ended scores are never highlighted, nor GitHub star ranks past the
- * thresholds above. Ties go to the source name, then id. The tiles are listed in the order of
+ * Counts, presence-only memberships and open-ended scores are never highlighted, nor GitHub
+ * star ranks past the thresholds above. Ties go to the source name, then id. The tiles are listed in the order of
  * the cards they link to, so the two always agree.
  */
 export function selectHighlights(results: readonly SourceResult[], now: string): Highlight[] {

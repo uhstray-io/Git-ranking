@@ -6,6 +6,7 @@ import type { RepoRef } from "../github";
 import type { GitHubRepo } from "../github-api";
 import type { RankingOutcome } from "../rankings/types";
 import type { RepoSummary, ResultsPageModel, SourceInfo, SourceResult } from "./model";
+import { seeAlsoLinks } from "./see-also";
 
 function sourceOf(outcome: RankingOutcome): SourceInfo {
   const { id, name, homepage, license, attribution, cadence } = outcome.source;
@@ -83,5 +84,7 @@ export function buildResultsPage(
     generatedAt,
     sample: false,
     coverageNote: coverageNote(outcomes.length),
+    // The path is GitHub's spelling whenever GitHub answered (other spellings get a 301).
+    seeAlso: seeAlsoLinks(repo, github?.language),
   };
 }

@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { canonicalRepo, classify, EDGE_TTL, policyFor, REDIRECT_POLICY } from "../src/outcome";
+import {
+  canonicalRepo,
+  classify,
+  EDGE_TTL,
+  policyFor,
+  ranksRepo,
+  REDIRECT_POLICY,
+} from "../src/outcome";
 import { PAGE_CACHE_VERSION, pageCacheKey } from "../src/page-cache";
 import type { RankingOutcome, RankingSourceInfo } from "../src/rankings/types";
+import type { Metric } from "../src/results/model";
 
 type Status = "ranked" | "unranked" | "pending" | "error";
-const of = (...statuses: Status[]) => statuses.map((status) => ({ status }));
+const RANK: Metric = { kind: "rank", rank: 3, scope: { kind: "global", label: "All" } };
+/** "ranked" results here carry a rank metric: they rank the repo. */
+const of = (...statuses: Status[]) =>
+  statuses.map((status) => (status === "ranked" ? { status, metrics: [RANK] } : { status }));
 
 describe("classify", () => {
   it.each([
@@ -39,6 +50,61 @@ describe("classify", () => {
     ["failed", of("error"), { outcome: "unavailable", complete: false }],
   ] as const)("GitHub %s with %j", (identity, results, expected) => {
     expect(classify(results, identity)).toEqual(expected);
+  });
+});
+
+describe("classify: sources that list or score without ranking", () => {
+  const presence: Metric = {
+    kind: "membership",
+    count: 1,
+    noun: "pages",
+    items: [],
+    presence: "Has a page",
+  };
+  const score: Metric = { kind: "score", value: 7.3, max: 10, label: "Score" };
+  const awesome: Metric = { kind: "membership", count: 12, noun: "awesome lists", items: [] };
+  const percentile: Metric = {
+    kind: "percentile",
+    topPercent: 1,
+    basis: "downloads",
+    scope: { kind: "registry", label: "npm" },
+  };
+  const listed = (...metrics: Metric[]) => ({ status: "ranked" as const, metrics });
+
+  it("never makes a page ranked by presence, membership or score alone", () => {
+    for (const results of [
+      [listed(presence)],
+      [listed(score), { status: "unranked" as const }],
+      [listed(awesome, score)],
+    ]) {
+      expect(classify(results)).toEqual({ outcome: "unverified", complete: true });
+      expect(classify(results, "found")).toEqual({ outcome: "not-ranked", complete: true });
+    }
+  });
+
+  it("still waits for every source before saying not ranked", () => {
+    expect(classify([listed(presence), { status: "error" }])).toEqual({
+      outcome: "unavailable",
+      complete: false,
+    });
+  });
+
+  it("ranks on a rank or a percentile, also beside listing-only cards", () => {
+    expect(classify([listed(presence), listed(RANK)])).toEqual({
+      outcome: "ranked",
+      complete: true,
+    });
+    expect(classify([listed(percentile)])).toEqual({ outcome: "ranked", complete: true });
+    expect(classify([listed(score, RANK), { status: "error" }])).toEqual({
+      outcome: "ranked",
+      complete: false,
+    });
+  });
+
+  it("reads a registry outcome's entry as well as a displayed result's metrics", () => {
+    expect(ranksRepo({ status: "ranked", entry: { metrics: [RANK] } })).toBe(true);
+    expect(ranksRepo({ status: "ranked", entry: { metrics: [presence] } })).toBe(false);
+    expect(ranksRepo({ status: "unranked" })).toBe(false);
   });
 });
 

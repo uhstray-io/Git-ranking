@@ -22,7 +22,7 @@ const TAGLINE = "See where any GitHub repository ranks across the web.";
  * matched by path only (the query is ignored), so the file needs no rename; bump this whenever
  * the markup needs a new stylesheet, so no cache can pair new markup with an old copy.
  */
-export const STYLES_VERSION = "broadsheet-2";
+export const STYLES_VERSION = "broadsheet-3";
 
 /** The stylesheet URL every page links. */
 export const STYLESHEET_HREF = `/styles.css?v=${STYLES_VERSION}`;

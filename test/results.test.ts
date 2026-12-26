@@ -161,7 +161,10 @@ describe("renderResultsPage", () => {
 
   it("popular: orders cards and derives the highlights by rule", () => {
     const html = renderResultsPage(variant("popular"));
-    expect(html).toContain("Ranked in <strong>8</strong> of 8 sources");
+    // Membership and score-only cards list or score the repo without ranking it.
+    expect(html).toContain(
+      "Ranked in <strong>5</strong> of 8 sources &middot; 3 list or score it &middot; checked",
+    );
     expect(cardOrder(html)).toEqual([
       "github-stars",
       "evanli-github-ranking",
@@ -252,7 +255,9 @@ describe("renderResultsPage", () => {
 
   it("small: highlights only star ranks within the thresholds; collapses the rest", () => {
     const html = renderResultsPage(variant("small"));
-    expect(html).toContain("Ranked in <strong>2</strong> of 5 sources &middot; 3 not ranked");
+    expect(html).toContain(
+      "Ranked in <strong>1</strong> of 5 sources &middot; 1 lists or scores it &middot; 3 not ranked",
+    );
     expect(cardOrder(html)).toEqual(["github-stars", "awesome-ecosystems"]);
     const stars = card(html, "github-stars");
     expect(stars).toContain('<span class="metric-hash">#</span>389,120');

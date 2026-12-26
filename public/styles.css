@@ -1154,6 +1154,22 @@ p {
   font: italic 400 18px/1.5 var(--font-serif);
 }
 
+/* Presence only ("Listed" / "Has a Star History page"): a word, not a figure. */
+.metric-presence .metric-value {
+  font-size: 30px;
+  font-style: italic;
+}
+
+/* "See also": plain pointer links (star chart, GitHub Trending), in the list-items rules. */
+.see-also-list .see-also-name {
+  font-family: var(--font-serif);
+  font-size: 19px;
+}
+
+.see-also-list .list-item-detail {
+  text-align: right;
+}
+
 .aside {
   margin-top: 18px;
   padding-left: 14px;

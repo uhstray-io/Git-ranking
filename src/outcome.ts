@@ -9,12 +9,16 @@
  */
 import { repoKey, type RepoRef } from "./github";
 import type { RankingOutcome } from "./rankings/types";
+import type { Metric } from "./results/model";
 
 /**
  * The page's outcome; also the JSON `outcome` field.
- * - `ranked` (A): at least one source ranks the repo (stale data counts).
- * - `not-ranked` (B): GitHub confirms the repo exists and every source answered "not listed".
- * - `unverified` (B′): every source answered "not listed"; existence not confirmed.
+ * - `ranked` (A): at least one source ranks the repo: gives it a position, a `rank` or
+ *   `percentile` metric (stale data counts). A source that only lists it (presence or
+ *   membership) or scores it does not make a page "ranked"; such cards still render.
+ * - `not-ranked` (B): GitHub confirms the repo exists, every source answered and none ranks
+ *   it (each said "not listed", or lists or scores it without a position).
+ * - `unverified` (B′): the same, but existence is not confirmed.
  * - `unavailable` (B″): nothing ranks it and at least one source failed, timed out or is still
  *   pending (or there are no sources), so we cannot say it is not ranked.
  * - `not-found` (C): not a valid repository name, or GitHub says it does not exist (also when
@@ -47,6 +51,26 @@ export type IdentityStatus = "found" | "not-found" | "failed" | "unchecked";
 /** The part of a source's outcome the classification reads (RankingOutcome, SourceResult). */
 interface HasStatus {
   readonly status: "ranked" | "unranked" | "pending" | "error";
+  /** A displayed result's metrics (`SourceResult`). */
+  readonly metrics?: readonly Metric[];
+  /** A registry outcome's entry (`RankingOutcome`). */
+  readonly entry?: { readonly metrics: readonly Metric[] };
+}
+
+/** A metric that places the repo in an ordered set: a rank or a percentile. */
+export function isPosition(metric: Metric): boolean {
+  return metric.kind === "rank" || metric.kind === "percentile";
+}
+
+/**
+ * True when this source ranks the repo: it answered "ranked" with at least one position
+ * metric. A card with only presence, membership, score or count metrics lists or scores the
+ * repo without ranking it.
+ */
+export function ranksRepo(result: HasStatus): boolean {
+  if (result.status !== "ranked") return false;
+  const metrics = result.metrics ?? result.entry?.metrics ?? [];
+  return metrics.some(isPosition);
 }
 
 /**
@@ -61,7 +85,7 @@ export function classify(
   if (identity === "not-found") return { outcome: "not-found", complete: true };
   const failed = identity === "failed" ? ({ identityFailed: true } as const) : {};
   const complete = results.every((r) => r.status === "ranked" || r.status === "unranked");
-  if (results.some((r) => r.status === "ranked")) return { outcome: "ranked", complete, ...failed };
+  if (results.some(ranksRepo)) return { outcome: "ranked", complete, ...failed };
   if (results.length === 0 || !complete) return { outcome: "unavailable", complete: false };
   if (identity === "found") return { outcome: "not-ranked", complete: true };
   return { outcome: "unverified", complete: true, ...failed };

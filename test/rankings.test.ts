@@ -102,3 +102,42 @@ describe("ranking registry", () => {
     expect(JSON.parse(JSON.stringify(meta))).toEqual(meta);
   });
 });
+
+describe("ranking registry deadline", () => {
+  const ranked = fakeSource("fast", () => Promise.resolve({ status: "ranked", entry }));
+  const hung = fakeSource("slow", () => new Promise(() => undefined));
+
+  it("turns a source still running at the deadline into a timed-out error", async () => {
+    let fire = (): void => undefined;
+    const deadline = new Promise<void>((resolve) => {
+      fire = resolve;
+    });
+    const pending = lookupAll(repo, [ranked, hung], ctx, { deadline });
+    // Let the fast source answer, then hit the deadline.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fire();
+    expect(await pending).toEqual([
+      { source: info("fast"), status: "ranked", entry },
+      { source: info("slow"), status: "error", message: "Source slow did not answer in time." },
+    ]);
+  });
+
+  it("waits for every source when the deadline never comes", async () => {
+    const outcomes = await lookupAll(repo, [ranked], ctx, {
+      deadline: new Promise(() => undefined),
+    });
+    expect(outcomes.map((o) => o.status)).toEqual(["ranked"]);
+  });
+
+  it("isolates a source that throws synchronously", async () => {
+    const sync = fakeSource("sync", () => {
+      throw new Error("not even a promise");
+    });
+    const [outcome] = await lookupAll(repo, [sync], ctx);
+    expect(outcome).toEqual({
+      source: info("sync"),
+      status: "error",
+      message: GENERIC_UNAVAILABLE,
+    });
+  });
+});

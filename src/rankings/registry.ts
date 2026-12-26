@@ -1,7 +1,8 @@
 import type { RepoRef } from "../github";
-import { unavailableMessage } from "./errors";
+import { SourceUnavailableError, unavailableMessage } from "./errors";
 import { risingRepos } from "./sources/risingrepos";
 import type {
+  RankingLookup,
   RankingLookupContext,
   RankingOutcome,
   RankingSource,
@@ -31,15 +32,51 @@ export function sourceInfo(source: RankingSource): RankingSourceInfo {
 }
 
 /**
- * Query every source for `repo` concurrently. A source that throws produces an "error" outcome
- * instead of failing the whole lookup; its message is visitor-safe (`unavailableMessage`).
+ * Longest a repo page waits for its sources, in ms (docs/plans/every-repo-page.md §3.1). The
+ * Worker passes a deadline of this length to `lookupAll`.
+ */
+export const PAGE_DEADLINE_MS = 2500;
+
+export interface LookupOptions {
+  /**
+   * Settles when the page can wait no longer (the page deadline, src/index.ts). A source that
+   * has not answered by then becomes an "error" outcome, "<name> did not answer in time.", and
+   * the page renders without it. Without a deadline, every source is awaited.
+   */
+  readonly deadline?: Promise<void>;
+}
+
+/** `source.lookup`, as a promise even if it throws synchronously, raced against `deadline`. */
+function lookupBefore(
+  source: RankingSource,
+  repo: RepoRef,
+  ctx: RankingLookupContext,
+  deadline: Promise<void> | undefined,
+): Promise<RankingLookup> {
+  const lookup = new Promise<RankingLookup>((resolve) => {
+    resolve(source.lookup(repo, ctx));
+  });
+  if (deadline === undefined) return lookup;
+  const late = deadline.then((): never => {
+    throw new SourceUnavailableError(`${source.name} did not answer in time.`);
+  });
+  return Promise.race([lookup, late]);
+}
+
+/**
+ * Query every source for `repo` concurrently. A source that throws (or misses the deadline)
+ * produces an "error" outcome instead of failing the whole lookup; its message is visitor-safe
+ * (`unavailableMessage`).
  */
 export async function lookupAll(
   repo: RepoRef,
   sources: readonly RankingSource[],
   ctx: RankingLookupContext,
+  { deadline }: LookupOptions = {},
 ): Promise<RankingOutcome[]> {
-  const settled = await Promise.allSettled(sources.map((source) => source.lookup(repo, ctx)));
+  const settled = await Promise.allSettled(
+    sources.map((source) => lookupBefore(source, repo, ctx, deadline)),
+  );
 
   return settled.map((result, i): RankingOutcome => {
     // Promise.allSettled returns exactly one result per input, in order.

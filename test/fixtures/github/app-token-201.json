@@ -1,0 +1,15 @@
+{
+  "note": "CONSTRUCTED, not recorded: the shape of a 201 from POST /app/installations/{installation_id}/access_tokens as documented at https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app (read 2026-12-26), for an installation with no repository permissions. The token is made up and marked TEST_ONLY; real installation tokens are opaque (about 520 characters). expires_at is one hour after the tests' fixed clock (2026-12-26T04:00:00Z).",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/app/installations/12345678/access_tokens"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-github-api-version-selected": "2026-03-10"
+    },
+    "body": "{\"token\":\"ghs_TEST_ONLY_not_a_real_installation_token\",\"expires_at\":\"2026-12-26T05:00:00Z\",\"permissions\":{\"metadata\":\"read\"},\"repository_selection\":\"selected\"}"
+  }
+}

@@ -3,6 +3,8 @@
  * answers of Rising Repos (test/fixtures/risingrepos/) and the GitHub API
  * (test/fixtures/github/). Nothing here touches the network or the real edge cache.
  */
+import ghAppToken from "./fixtures/github/app-token-201.json";
+import ghAppTokenUnauthorized from "./fixtures/github/app-token-401.json";
 import ghFound from "./fixtures/github/found.json";
 import ghFoundOtherCasing from "./fixtures/github/found-other-casing.json";
 import ghMalformed from "./fixtures/github/malformed-200.json";
@@ -52,6 +54,8 @@ export const GITHUB_RECORDINGS = {
   secondaryLimit: ghSecondaryLimit,
   serverError: ghServerError,
   malformed: ghMalformed,
+  appToken: ghAppToken,
+  appTokenUnauthorized: ghAppTokenUnauthorized,
 } satisfies Record<string, Recording>;
 
 /**
@@ -189,4 +193,87 @@ export function pageText(html: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/\s+/g, " ");
+}
+
+// ---------- GitHub App test keys (generated per run; no key file is ever committed) ----------
+
+/** A freshly generated RSA key in the formats the App secret may arrive in. */
+export interface TestAppKey {
+  /** PKCS#8 PEM (`BEGIN PRIVATE KEY`). */
+  readonly pkcs8Pem: string;
+  /** PKCS#1 PEM (`BEGIN RSA PRIVATE KEY`), the format GitHub's downloaded .pem uses. */
+  readonly pkcs1Pem: string;
+  readonly pkcs8: Uint8Array;
+  readonly pkcs1: Uint8Array;
+  /** For verifying JWT signatures. */
+  readonly publicKey: CryptoKey;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** PEM text: the base64 body in 64-character lines between the markers. */
+export function toPem(label: string, der: Uint8Array): string {
+  const lines = toBase64(der).match(/.{1,64}/g) ?? [];
+  return [`-----BEGIN ${label}-----`, ...lines, `-----END ${label}-----`, ""].join("\n");
+}
+
+/** Read one DER TLV at `offset`: its tag, where its content starts and its length. */
+function derItem(
+  bytes: Uint8Array,
+  offset: number,
+): { tag: number; start: number; length: number } {
+  const tag = bytes[offset] ?? -1;
+  let length = bytes[offset + 1] ?? 0;
+  let start = offset + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    length = 0;
+    for (let i = 0; i < count; i += 1) length = length * 256 + (bytes[start + i] ?? 0);
+    start += count;
+  }
+  return { tag, start, length };
+}
+
+/**
+ * The PKCS#1 RSAPrivateKey inside a PKCS#8 PrivateKeyInfo, read independently of the code
+ * under test: SEQUENCE { INTEGER version, SEQUENCE algorithm, OCTET STRING privateKey }.
+ */
+export function pkcs1FromPkcs8(pkcs8: Uint8Array): Uint8Array {
+  const outer = derItem(pkcs8, 0);
+  const version = derItem(pkcs8, outer.start);
+  const algorithm = derItem(pkcs8, version.start + version.length);
+  const key = derItem(pkcs8, algorithm.start + algorithm.length);
+  if (outer.tag !== 0x30 || version.tag !== 0x02 || algorithm.tag !== 0x30 || key.tag !== 0x04) {
+    throw new Error("not a PKCS#8 PrivateKeyInfo");
+  }
+  return pkcs8.slice(key.start, key.start + key.length);
+}
+
+/** Generate an RSA 2048 signing key (RS256) and its PEM forms. */
+export async function generateTestAppKey(): Promise<TestAppKey> {
+  const pair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(
+    (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+  );
+  const pkcs1 = pkcs1FromPkcs8(pkcs8);
+  return {
+    pkcs8Pem: toPem("PRIVATE KEY", pkcs8),
+    pkcs1Pem: toPem("RSA PRIVATE KEY", pkcs1),
+    pkcs8,
+    pkcs1,
+    publicKey: pair.publicKey,
+  };
 }

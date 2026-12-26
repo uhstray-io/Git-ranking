@@ -1,0 +1,14 @@
+{
+  "note": "CONSTRUCTED, not recorded: a 401 from POST /app/installations/{installation_id}/access_tokens, as GitHub answers when the JWT is not accepted (wrong key, wrong iss, expired). Status from https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app (read 2026-12-26); the message text is illustrative and the code never reads it.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://api.github.com/app/installations/12345678/access_tokens"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": "{\"message\":\"A JSON web token could not be decoded\",\"documentation_url\":\"https://docs.github.com/rest\",\"status\":\"401\"}"
+  }
+}

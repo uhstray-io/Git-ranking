@@ -1,0 +1,15 @@
+{
+  "note": "The daily CSV (published about 04:07 UTC each day). TRIMMED: the file is 717,554 bytes, 3,601 lines (a header and 36 lists x 100 rows: top-100-stars, top-100-forks and 34 languages); kept verbatim are the header and 11 rows in file order (lines 2, 3, 4, 23, 102, 136, 402, 502, 1207, 1703, 3502): the first three by stars, react/react by stars, forks and JavaScript, the first by forks, the first C#, C++ and Vim-script rows, and microsoft/TypeScript in Go. Headers: content and caching only.",
+  "recordedAt": "2026-12-26T09:48:35Z",
+  "request": {
+    "url": "https://raw.githubusercontent.com/EvanLi/Github-Ranking/master/Data/github-ranking-2026-12-26.csv"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "max-age=300"
+    },
+    "body": "rank,item,repo_name,stars,forks,language,repo_url,username,issues,last_commit,description\n1,top-100-stars,build-your-own-x,571100,53212,Markdown,https://github.com/codecrafters-io/build-your-own-x,codecrafters-io,285,2026-12-22T06:37:35Z,Master programming by recreating your favorite technologies from scratch.\n2,top-100-stars,awesome,558569,39305,,https://github.com/sindresorhus/awesome,sindresorhus,15,2026-09-02T02:10:47Z,😎 Awesome lists about all kinds of interesting topics [NOTE: Pull requests are temporarily disabled until I have a chance to catch up with the existing ones]\n3,top-100-stars,rea,510923,121445,TypeScript,https://github.com/morluto/rea,morluto,570,2026-12-26T04:02:04Z,\"Reverse engineer anything, Reimagine everything. RE anything from app behavior down to native binaries.   Discord:                  https://discord.gg/reatools\"\n22,top-100-stars,react,251606,51934,JavaScript,https://github.com/react/react,react,894,2026-12-25T19:30:18Z,The library for web and native user interfaces.\n1,top-100-forks,datasharing,6810,241144,,https://github.com/jtleek/datasharing,jtleek,309,2024-08-07T08:29:32Z,The Leek group guide to data sharing \n35,top-100-forks,react,251606,51934,JavaScript,https://github.com/react/react,react,894,2026-12-25T19:30:18Z,The library for web and native user interfaces.\n1,CSharp,v2rayN,123752,16568,C#,https://github.com/2dust/v2rayN,2dust,8,2026-12-26T02:03:00Z,\"A GUI client for Windows, Linux and macOS, support Xray and sing-box and others\"\n1,CPP,tensorflow,200289,76791,C++,https://github.com/tensorflow/tensorflow,tensorflow,439,2026-12-26T03:48:17Z,An Open Source Machine Learning Framework for Everyone\n6,Go,TypeScript,112197,13946,Go,https://github.com/microsoft/TypeScript,microsoft,5048,2026-12-23T17:47:57Z,TypeScript is a superset of JavaScript that compiles to clean JavaScript output.\n2,JavaScript,react,251606,51934,JavaScript,https://github.com/react/react,react,894,2026-12-25T19:30:18Z,The library for web and native user interfaces.\n1,Vim-script,neovim,104532,7411,Vim Script,https://github.com/neovim/neovim,neovim,1690,2026-12-26T03:17:51Z,Vim-fork focused on extensibility and usability\n"
+  }
+}

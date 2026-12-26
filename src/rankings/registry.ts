@@ -1,6 +1,7 @@
 import type { RepoRef } from "../github";
 import { SourceUnavailableError, unavailableMessage } from "./errors";
 import { awesomeEcosystems } from "./sources/awesome";
+import { evanLi } from "./sources/evanli";
 import { libHunt } from "./sources/libhunt";
 import { risingRepos } from "./sources/risingrepos";
 import { scorecard } from "./sources/scorecard";
@@ -18,10 +19,13 @@ import type {
  * (src/results/rules.ts), not from this list.
  *
  * To add one (only once the user has chosen it), create `src/rankings/sources/<id>.ts`
- * exporting a `RankingSource`, add it here, and add tests under `test/`.
+ * exporting a `RankingSource`, add it here, and add tests under `test/`. Each source costs
+ * up to three subrequests on an uncached page (cache match, fetch, cache put; EvanLi four),
+ * inside the 50 a request the Free plan allows: test/subrequest-budget.test.ts keeps count.
  */
 export const rankingSources: readonly RankingSource[] = [
   risingRepos,
+  evanLi,
   starHistory,
   libHunt,
   scorecard,

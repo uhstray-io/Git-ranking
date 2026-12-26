@@ -1,0 +1,14 @@
+{
+  "note": "A day's file that does not exist yet (asked on 2026-12-26 for 2026-12-27; each file appears about 04:07 UTC): 404 with a plain-text body. Body verbatim. Headers: content only (it sent no Cache-Control).",
+  "recordedAt": "2026-12-26T10:25:00Z",
+  "request": {
+    "url": "https://raw.githubusercontent.com/EvanLi/Github-Ranking/master/Data/github-ranking-2026-12-27.csv"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "body": "404: Not Found"
+  }
+}

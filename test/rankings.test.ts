@@ -43,6 +43,7 @@ describe("ranking registry", () => {
   it("registers the sources the owner chose", () => {
     expect(rankingSources.map((s) => s.id)).toEqual([
       "risingrepos",
+      "evanli-github-ranking",
       "star-history",
       "libhunt",
       "openssf-scorecard",

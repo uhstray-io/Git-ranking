@@ -286,9 +286,9 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     no license found says "License not stated" and is still credited ("Data from <name>").
   - _Mobile:_ in the two-column grids (tiles, metrics) an odd last item spans both columns;
     cards use tighter padding and gaps below 30rem. No collapsible sections.
-  - The header "Preview" badge and the footer "Rankings are coming soon" copy stay. Live pages
-    add "Only 1 ranking source is connected so far; more are coming." under the summary line
-    and never show the "Sample data" banner.
+  - The header "Preview" badge and the footer "More ranking sources are coming soon." copy
+    stay. Live pages add "Only 1 ranking source is connected so far; more are coming." under
+    the summary line and never show the "Sample data" banner.
 - **First source:** Rising Repos, looked up live per request with the Cache API (see
   [Rising Repos](#rising-repos-first-source)). The repo header shows owner/repo and "View on
   GitHub" only: no GitHub API call (no token yet), so no stars, description or topics.

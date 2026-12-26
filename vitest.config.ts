@@ -8,6 +8,12 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        // Every global fetch() from the Worker under test is answered here with a 599, never by
+        // the network (test/network.test.ts checks this). Tests that need upstream answers
+        // inject a stub fetch instead.
+        outboundService: () => new Response("network disabled in tests", { status: 599 }),
+      },
     }),
   ],
   test: {

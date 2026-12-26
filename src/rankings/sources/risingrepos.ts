@@ -19,6 +19,7 @@
  */
 import { isValidOwner, isValidRepoName, type RepoRef } from "../../github";
 import type { Metric } from "../../results/model";
+import { userAgent } from "../../user-agent";
 import { readCached, ttlFromCacheControl, writeCached, type CachedAnswer } from "../cache";
 import { SourceUnavailableError } from "../errors";
 import type {
@@ -31,13 +32,9 @@ import type {
 
 export const RISING_REPOS_ORIGIN = "https://risingrepos.com";
 
-/**
- * Identifies Git Ranking to upstreams (Rising Repos refuses some anonymous clients), e.g.
- * "GitRanking/0.1 (+https://gitranking.com)". The site URL comes from PUBLIC_ORIGIN.
- */
-export function userAgent(publicOrigin: string): string {
-  return `GitRanking/0.1 (+${new URL(publicOrigin).origin})`;
-}
+// The User-Agent is shared with the GitHub API client (src/user-agent.ts); re-exported here for
+// existing callers.
+export { userAgent };
 
 /** How long one upstream request may take before the source counts as unavailable. */
 export const DEFAULT_TIMEOUT_MS = 3000;

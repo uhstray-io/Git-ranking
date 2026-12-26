@@ -1,5 +1,6 @@
 import type { RepoRef } from "../github";
 import { SourceUnavailableError, unavailableMessage } from "./errors";
+import { libHunt } from "./sources/libhunt";
 import { risingRepos } from "./sources/risingrepos";
 import { starHistory } from "./sources/starhistory";
 import type {
@@ -17,7 +18,7 @@ import type {
  * To add one (only once the user has chosen it), create `src/rankings/sources/<id>.ts`
  * exporting a `RankingSource`, add it here, and add tests under `test/`.
  */
-export const rankingSources: readonly RankingSource[] = [risingRepos, starHistory];
+export const rankingSources: readonly RankingSource[] = [risingRepos, starHistory, libHunt];
 
 /** A source's public metadata: everything but `lookup`, safe to serialize. */
 export function sourceInfo(source: RankingSource): RankingSourceInfo {

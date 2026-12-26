@@ -1,0 +1,16 @@
+{
+  "note": "A tracked repository, asked with HEAD: 200 and no body (a GET answers the same status with a 138 KB page). Headers: content and caching only.",
+  "recordedAt": "2026-12-26T09:50:00Z",
+  "request": {
+    "url": "https://www.libhunt.com/r/facebook/react",
+    "method": "HEAD"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "max-age=0, private, must-revalidate"
+    },
+    "body": ""
+  }
+}

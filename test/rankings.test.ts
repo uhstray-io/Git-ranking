@@ -41,7 +41,7 @@ function info(id: string) {
 
 describe("ranking registry", () => {
   it("registers the sources the owner chose", () => {
-    expect(rankingSources.map((s) => s.id)).toEqual(["risingrepos", "star-history"]);
+    expect(rankingSources.map((s) => s.id)).toEqual(["risingrepos", "star-history", "libhunt"]);
   });
 
   it("returns no outcomes when there are no sources", async () => {

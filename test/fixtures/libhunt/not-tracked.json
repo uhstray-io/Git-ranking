@@ -1,0 +1,16 @@
+{
+  "note": "A repository LibHunt does not track, asked with HEAD: a real 404 and no body. Headers: content and caching only.",
+  "recordedAt": "2026-12-26T10:05:00Z",
+  "request": {
+    "url": "https://www.libhunt.com/r/octocat/gr-definitely-not-a-repo-xyz",
+    "method": "HEAD"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-cache"
+    },
+    "body": ""
+  }
+}

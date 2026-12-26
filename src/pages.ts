@@ -22,7 +22,7 @@ const TAGLINE = "See where any GitHub repository ranks across the web.";
  * matched by path only (the query is ignored), so the file needs no rename; bump this whenever
  * the markup needs a new stylesheet, so no cache can pair new markup with an old copy.
  */
-export const STYLES_VERSION = "broadsheet-1";
+export const STYLES_VERSION = "broadsheet-2";
 
 /** The stylesheet URL every page links. */
 export const STYLESHEET_HREF = `/styles.css?v=${STYLES_VERSION}`;
@@ -268,6 +268,35 @@ export function lookupErrorMessage(query: string): string {
   if (trimmed === "") return "Enter a GitHub repository link, like https://github.com/owner/repo.";
   const shown = trimmed.length > 100 ? `${trimmed.slice(0, 100)}…` : trimmed;
   return `“${shown}” doesn’t look like a GitHub repository. Use a link like https://github.com/owner/repo, or owner/repo.`;
+}
+
+/**
+ * GitHub answered 404 for a well-formed name (outcome C), or the repository is private. If a
+ * ranking source still lists it under this name (decision D6), say so: that listing is stale.
+ * `previouslyListedBy`: those sources' names (plain text, escaped here).
+ */
+export function renderRepoNotFound(
+  repo: RepoRef,
+  previouslyListedBy: readonly string[] = [],
+): string {
+  const fullName = `${repo.owner}/${repo.repo}`;
+  const listed =
+    previouslyListedBy.length === 0
+      ? ""
+      : `\n<p class="nf-note">Previously listed by ${previouslyListedBy.map((name) => escapeHtml(name)).join(", ")}.</p>`;
+  return layout(
+    { title: `${fullName} not found · ${SITE_NAME}`, noindex: true },
+    `<section class="nf" aria-labelledby="nf-title">
+<p class="nf-code" aria-hidden="true">404</p>
+<div class="nf-text">
+<p class="smallcaps">Error 404</p>
+<h1 id="nf-title">Not found</h1>
+<p class="nf-lede">We couldn’t find <code>${escapeHtml(fullName)}</code> on GitHub. It may be misspelled, private or deleted.</p>${listed}
+</div>
+</section>
+${renderLookupForm({ query: fullName, label: "Check the spelling" })}
+${renderExamples("Or try an example")}`,
+  );
 }
 
 export function renderNotFound(): string {

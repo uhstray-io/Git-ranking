@@ -20,6 +20,25 @@ describe("classify", () => {
     [of(), "unavailable", false],
   ] as const)("%j is %s (complete: %s)", (results, outcome, complete) => {
     expect(classify(results)).toEqual({ outcome, complete });
+    // No token: GitHub is not asked, exactly as without an identity.
+    expect(classify(results, "unchecked")).toEqual({ outcome, complete });
+  });
+
+  it.each([
+    // GitHub confirms the repo: "not ranked" (B) instead of "unverified" (B′).
+    ["found", of("unranked"), { outcome: "not-ranked", complete: true }],
+    ["found", of("ranked"), { outcome: "ranked", complete: true }],
+    ["found", of("unranked", "error"), { outcome: "unavailable", complete: false }],
+    // A definite 404 wins, even over a source that still lists it (D6).
+    ["not-found", of("unranked"), { outcome: "not-found", complete: true }],
+    ["not-found", of("ranked"), { outcome: "not-found", complete: true }],
+    ["not-found", of("error"), { outcome: "not-found", complete: true }],
+    // GitHub could not answer: never "not found", and marked for a short TTL.
+    ["failed", of("unranked"), { outcome: "unverified", complete: true, identityFailed: true }],
+    ["failed", of("ranked"), { outcome: "ranked", complete: true, identityFailed: true }],
+    ["failed", of("error"), { outcome: "unavailable", complete: false }],
+  ] as const)("GitHub %s with %j", (identity, results, expected) => {
+    expect(classify(results, identity)).toEqual(expected);
   });
 });
 
@@ -31,6 +50,7 @@ describe("policyFor (decisions D1, D7)", () => {
     ["unverified", true, 200, 3600, "public, max-age=60", false],
     ["unavailable", false, 200, 60, "no-store", false],
     ["not-found", true, 404, 3600, "public, max-age=60", false],
+    ["redirect", true, 301, 86_400, "public, max-age=3600", true],
   ] as const)(
     "%s (complete: %s): %i, edge %i s, browser %j, indexable %s",
     (outcome, complete, status, edgeTtl, cacheControl, indexable) => {
@@ -43,6 +63,17 @@ describe("policyFor (decisions D1, D7)", () => {
     },
   );
 
+  it.each([
+    ["ranked", true, 300],
+    ["ranked", false, 60],
+    ["unverified", true, 300],
+  ] as const)(
+    "%s (complete: %s) after GitHub failed: kept %i s at the edge",
+    (outcome, complete, edgeTtl) => {
+      expect(policyFor({ outcome, complete, identityFailed: true }).edgeTtl).toBe(edgeTtl);
+    },
+  );
+
   it("uses the plan's TTLs", () => {
     expect(EDGE_TTL).toEqual({
       ranked: 1800,
@@ -50,6 +81,7 @@ describe("policyFor (decisions D1, D7)", () => {
       partial: 60,
       notFound: 3600,
       redirect: 86_400,
+      identityFailed: 300,
     });
     expect(REDIRECT_POLICY).toMatchObject({ status: 301, cacheControl: "public, max-age=3600" });
   });

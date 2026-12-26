@@ -135,7 +135,10 @@ function renderRepoHead(model: ResultsPageModel): string {
       `<li class="repo-stars"><span aria-hidden="true">&#9733;</span> ${integer.format(repo.stars)} stars</li>`,
     );
   }
-  meta.push(`<li>${externalLink(githubUrl(repo), "View on GitHub")}</li>`);
+  meta.push(`<li>${externalLink(repo.url ?? githubUrl(repo), "View on GitHub")}</li>`);
+  if (repo.archived === true) {
+    meta.unshift(`<li class="repo-archived"><span class="tag tag-warning">Archived</span></li>`);
+  }
   const topics =
     repo.topics === undefined || repo.topics.length === 0
       ? ""
@@ -381,8 +384,33 @@ function uniqueSources(results: readonly SourceResult[]): SourceResult[] {
 /** Note number (1-based) of every source on the page, by source id. */
 type NoteNumbers = ReadonlyMap<string, number>;
 
-function renderSourceNote(result: SourceResult, n: number, hasCard: boolean): string {
-  const { source } = result;
+/**
+ * Credit for the repository details GitHub provides on a verified page (that the repo exists,
+ * its name, description, stars, archived state). Same wording as computed GitHub data:
+ * GitHub's API terms, never a data license.
+ */
+export const GITHUB_DATA_NOTE: { readonly source: SourceInfo; readonly measured: string } = {
+  source: {
+    id: "github",
+    name: "GitHub",
+    homepage: "https://github.com/",
+    license: {
+      kind: "computed",
+      text: "Repository details from GitHub API data",
+      terms: {
+        name: "GitHub Terms of Service",
+        url: "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+      },
+    },
+  },
+  measured: "Repository details: that it exists, its name, description, stars and archived status",
+};
+
+function renderSourceNote(
+  { source, measured }: { readonly source: SourceInfo; readonly measured: string },
+  n: number,
+  hasCard: boolean,
+): string {
   const attribution = attributionText(source);
   // Computed data already credits itself in its terms row.
   const credit =
@@ -399,25 +427,32 @@ function renderSourceNote(result: SourceResult, n: number, hasCard: boolean): st
 <span class="note-margin"><span class="note-number">${integer.format(n)}</span>${back}</span>
 <div class="note-body">
 <h3 class="note-name">${externalLink(source.homepage, source.name)}</h3>
-<dl class="note-facts">${creditFact("Provides", escapeHtml(result.measured))}${licenseFact(source)}${credit}</dl>
+<dl class="note-facts">${creditFact("Provides", escapeHtml(measured))}${licenseFact(source)}${credit}</dl>
 </div>
 </li>`;
 }
 
-/** "Sources & licenses": every source on the page, in page order, each once, numbered. */
+/**
+ * "Sources & licenses": every source on the page, in page order, each once, numbered; then
+ * GitHub, when the page shows what GitHub said about the repository.
+ */
 function renderSourcesSection(
   unique: readonly SourceResult[],
   numbers: NoteNumbers,
   withCards: ReadonlySet<string>,
+  github: boolean,
 ): string {
-  if (unique.length === 0) return "";
+  if (unique.length === 0 && !github) return "";
+  const githubNote = github
+    ? `\n${renderSourceNote(GITHUB_DATA_NOTE, unique.length + 1, false)}`
+    : "";
   return `<section class="section sources-section" id="sources-licenses" aria-labelledby="sources-title">
 <div class="section-head">
 <h2 id="sources-title">Sources &amp; licenses</h2>
 <p class="sources-intro">Every source on this page, what it provides and the terms its data comes under.</p>
 </div>
 <ol class="source-notes" role="list">
-${unique.map((r) => renderSourceNote(r, numbers.get(r.source.id) ?? 0, withCards.has(r.source.id))).join("\n")}
+${unique.map((r) => renderSourceNote(r, numbers.get(r.source.id) ?? 0, withCards.has(r.source.id))).join("\n")}${githubNote}
 </ol>
 </section>`;
 }
@@ -717,6 +752,6 @@ ${
     ? `${renderSummary(model)}\n${renderResults(model, ordered, numbers)}`
     : renderResults(model, ordered, numbers, renderSummaryLine(model))
 }${lookup}
-${renderSourcesSection(unique, numbers, withCards)}`,
+${renderSourcesSection(unique, numbers, withCards, model.repo.verified === true && !model.sample)}`,
   );
 }

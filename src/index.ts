@@ -3,21 +3,25 @@
  * first: the www -> apex redirect and the security headers apply to all paths, and files in
  * ./public are served through the ASSETS binding only when no route matched.
  *
- * Repo pages (docs/plans/every-repo-page.md, Phase 1): served from the edge page cache when
- * possible (src/page-cache.ts); otherwise every source is asked under one page deadline, the
- * outcome is classified (src/outcome.ts) and the page is stored with the outcome's TTL.
+ * Repo pages (docs/plans/every-repo-page.md, Phases 1 and 2): served from the edge page cache
+ * when possible (src/page-cache.ts); otherwise every source and, with a GITHUB_TOKEN, GitHub
+ * (src/github-api.ts) are asked in parallel under one page deadline. GitHub's spelling of the
+ * name gets a 301 when it differs from the path; otherwise the outcome is classified
+ * (src/outcome.ts) and the page is stored with the outcome's TTL.
  *
  * Export only functions, types and the default handler from this module: workerd treats every
  * named export of the entry module as an entrypoint and refuses to start on a constant.
  */
+import type { WorkerEnv } from "./env";
 import { githubUrl, type RepoRef } from "./github";
+import { resolveRepo, type GitHubRepo, type RepoIdentity } from "./github-api";
 import { canonicalRepo, classify, policyFor, REDIRECT_POLICY, type ServePolicy } from "./outcome";
 import { pageCacheKey, readPage, writePage, type CachedPage } from "./page-cache";
-import { lookupErrorMessage, renderHome, renderNotFound } from "./pages";
+import { lookupErrorMessage, renderHome, renderNotFound, renderRepoNotFound } from "./pages";
 import { PREVIEW_VARIANTS } from "./preview/fixtures";
 import { renderPreviewIndex, renderPreviewResults } from "./preview/pages";
 import { lookupAll, PAGE_DEADLINE_MS, rankingSources } from "./rankings/registry";
-import type { RankingSource, ResponseCache } from "./rankings/types";
+import type { RankingOutcome, RankingSource, ResponseCache } from "./rankings/types";
 import { buildResultsPage } from "./results/build";
 import { renderResultsPage } from "./results/render";
 import { matchRoute, previewRoutesEnabled, wwwRedirectTarget } from "./router";
@@ -94,7 +98,7 @@ function defaultDependencies(): Dependencies {
   };
 }
 
-async function route(request: Request, env: Env, deps: Dependencies): Promise<Response> {
+async function route(request: Request, env: WorkerEnv, deps: Dependencies): Promise<Response> {
   const url = new URL(request.url);
 
   // www.<PUBLIC_ORIGIN host> -> PUBLIC_ORIGIN, same path and query, for every path (assets too).
@@ -154,40 +158,84 @@ async function route(request: Request, env: Env, deps: Dependencies): Promise<Re
  */
 async function repoPage(
   request: Request,
-  env: Env,
+  env: WorkerEnv,
   deps: Dependencies,
   repo: RepoRef,
 ): Promise<Response> {
   const representation = wantsJson(request) ? "json" : "html";
   const key = pageCacheKey(env.PUBLIC_ORIGIN, repo, representation);
   const cached = await readPage(deps.cache, key);
-  if (cached !== undefined) return servePage(cached, representation === "json", "hit");
+  if (cached !== undefined) return servePage(request, cached, representation === "json", "hit");
 
   const page = await buildRepoPage(env, deps, repo, representation === "json");
   const store = writePage(deps.cache, key, page, policyFor(page).edgeTtl);
   if (deps.waitUntil === undefined) await store;
   else deps.waitUntil(store);
-  return servePage(page, representation === "json", "miss");
+  return servePage(request, page, representation === "json", "miss");
 }
 
-/** Ask every source under the page deadline, then render HTML or JSON for the outcome. */
+/** The identity used when the page deadline passes before GitHub answered. */
+const IDENTITY_TOO_LATE: RepoIdentity = { status: "failed", reason: "timeout" };
+
+/** True when GitHub spells the name differently from the path (renamed, moved or casing). */
+function isOtherSpelling(typed: RepoRef, github: GitHubRepo): boolean {
+  return github.owner !== typed.owner || github.repo !== typed.repo;
+}
+
+/**
+ * Ask every source and GitHub in parallel under the page deadline, then build the page: a
+ * 301 to GitHub's spelling, the GitHub 404 page, or the results page (HTML or JSON).
+ */
 async function buildRepoPage(
-  env: Env,
+  env: WorkerEnv,
   deps: Dependencies,
   repo: RepoRef,
   asJson: boolean,
 ): Promise<CachedPage> {
-  // Aborting the timer once every source has answered stops the deadline from firing.
+  // Aborting the timer once everything has answered stops the deadline from firing.
   const timer = new AbortController();
-  const outcomes = await lookupAll(
+  const deadline = deps.sleep(PAGE_DEADLINE_MS, timer.signal);
+  const lookups = lookupAll(
     repo,
     deps.sources,
     { env, fetch: deps.fetch, cache: deps.cache, now: deps.now },
-    { deadline: deps.sleep(PAGE_DEADLINE_MS, timer.signal) },
-  ).finally(() => {
+    { deadline },
+  );
+  // Without a token this resolves at once to "unchecked", with no I/O (Phase 1 behaviour).
+  const identityLookup = resolveRepo(
+    repo,
+    {
+      token: env.GITHUB_TOKEN,
+      publicOrigin: env.PUBLIC_ORIGIN,
+      fetch: deps.fetch,
+      cache: deps.cache,
+      now: deps.now,
+    },
+    // Budget running low: spend a call only on a repo that some source ranks (plan §8).
+    { whenBudgetLow: () => lookups.then((all) => all.some((o) => o.status === "ranked")) },
+  );
+  const [outcomes, identity] = await Promise.all([
+    lookups,
+    Promise.race([identityLookup, deadline.then(() => IDENTITY_TOO_LATE)]),
+  ]).finally(() => {
     timer.abort();
   });
-  const classification = classify(outcomes);
+
+  const github = identity.status === "found" ? identity.repo : undefined;
+  if (github !== undefined && isOtherSpelling(repo, github)) {
+    // Only when the spelling differs, so the canonical path itself never redirects.
+    const location = `/${github.owner}/${github.repo}`;
+    return {
+      outcome: "redirect",
+      complete: true,
+      status: REDIRECT_POLICY.status,
+      contentType: asJson ? JSON_TYPE : HTML_TYPE,
+      body: asJson ? jsonText({ outcome: "redirect", location }) : "",
+      location,
+    };
+  }
+
+  const classification = classify(outcomes, identity.status);
   const policy = policyFor(classification);
   if (asJson) {
     return {
@@ -197,12 +245,27 @@ async function buildRepoPage(
       body: jsonText({
         outcome: classification.outcome,
         repo: { ...repo, githubUrl: githubUrl(repo) },
+        ...(github === undefined ? {} : { github: githubJson(github) }),
         rankings: outcomes,
       }),
     };
   }
-  const canonical = classification.outcome === "ranked" ? canonicalRepo(repo, outcomes) : undefined;
-  const model = buildResultsPage(repo, outcomes, deps.now().toISOString());
+  if (classification.outcome === "not-found") {
+    return {
+      ...classification,
+      status: policy.status,
+      contentType: HTML_TYPE,
+      body: renderRepoNotFound(repo, rankedBy(outcomes)),
+    };
+  }
+  // With a GitHub answer the path is GitHub's spelling (others were redirected above).
+  const canonical =
+    classification.outcome !== "ranked"
+      ? undefined
+      : github === undefined
+        ? canonicalRepo(repo, outcomes)
+        : repo;
+  const model = buildResultsPage(repo, outcomes, deps.now().toISOString(), github);
   return {
     ...classification,
     status: policy.status,
@@ -218,25 +281,51 @@ async function buildRepoPage(
   };
 }
 
+/** The names of the sources that rank the repo (the D6 "previously listed by" line). */
+function rankedBy(outcomes: readonly RankingOutcome[]): string[] {
+  return outcomes.filter((o) => o.status === "ranked").map((o) => o.source.name);
+}
+
+/** GitHub's facts in the JSON representation. */
+function githubJson(github: GitHubRepo) {
+  return {
+    id: github.id,
+    fullName: `${github.owner}/${github.repo}`,
+    description: github.description ?? null,
+    stars: github.stars,
+    archived: github.archived,
+    url: github.htmlUrl,
+  };
+}
+
 /**
  * The response for a page, fresh or cached alike: its status and body, the outcome's browser
  * caching and robots headers (JSON is never indexed), `Vary: Accept` because HTML and JSON
- * share the URL, and whether it came from the page cache.
+ * share the URL, and whether it came from the page cache. A redirect's target path is resolved
+ * against the request's origin (like /lookup), so local dev stays local.
  */
-function servePage(page: CachedPage, asJson: boolean, cacheStatus: "hit" | "miss"): Response {
-  const response = new Response(page.body, {
+function servePage(
+  request: Request,
+  page: CachedPage,
+  asJson: boolean,
+  cacheStatus: "hit" | "miss",
+): Response {
+  const headers = new Headers({
+    "content-type": page.contentType,
+    vary: "accept",
+    "x-gitranking-cache": cacheStatus,
+  });
+  if (page.location !== undefined)
+    headers.set("location", new URL(page.location, request.url).href);
+  const response = new Response(page.body === "" ? null : page.body, {
     status: page.status,
-    headers: {
-      "content-type": page.contentType,
-      vary: "accept",
-      "x-gitranking-cache": cacheStatus,
-    },
+    headers,
   });
   return applyPolicy(response, policyFor(page), asJson);
 }
 
 /** Not a page: serve the static file at this path if there is one (e.g. /styles.css), else 404. */
-async function notFound(request: Request, env: Env): Promise<Response> {
+async function notFound(request: Request, env: WorkerEnv): Promise<Response> {
   const asset = await env.ASSETS.fetch(request);
   if (asset.status !== 404) return asset;
   const policy = policyFor({ outcome: "not-found", complete: true });
@@ -252,7 +341,7 @@ async function notFound(request: Request, env: Env): Promise<Response> {
  */
 export async function handleRequest(
   request: Request,
-  env: Env,
+  env: WorkerEnv,
   deps: Partial<Dependencies> = {},
 ): Promise<Response> {
   const response = withSecurityHeaders(

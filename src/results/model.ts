@@ -34,14 +34,19 @@ export interface ResultsPageModel {
 /** Repository header. Everything except owner/repo is optional (it needs a GitHub lookup). */
 export interface RepoSummary extends RepoRef {
   /**
-   * True once GitHub has confirmed the repository exists (Phase 2). Until then a page where no
-   * source ranks it says so: "We haven’t confirmed that github.com/<owner>/<repo> exists".
+   * True once GitHub has confirmed the repository exists (Phase 2, src/github-api.ts). Until
+   * then a page where no source ranks it says so: "We haven’t confirmed that
+   * github.com/<owner>/<repo> exists". A verified page credits GitHub under "Sources & licenses".
    */
   readonly verified?: boolean;
   readonly description?: string;
   readonly language?: string;
   readonly stars?: number;
   readonly topics?: readonly string[];
+  /** GitHub marks the repository archived (read-only). Shown as a tag in the header. */
+  readonly archived?: boolean;
+  /** The repository on github.com, as GitHub gives it; else built from owner/repo. */
+  readonly url?: string;
 }
 
 /** A source plus how it must be credited. */

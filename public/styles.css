@@ -1443,6 +1443,15 @@ p {
   color: var(--ink);
   font-size: 0.75em;
   font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+/* "Previously listed by ..." under a GitHub 404 (decision D6). */
+.nf-note {
+  max-width: 52ch;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
 }
 
 /* ---------- Dev-only previews ---------- */

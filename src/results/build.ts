@@ -3,8 +3,9 @@
  * The renderer and the display rules (src/results/render.ts, rules.ts) do the rest.
  */
 import type { RepoRef } from "../github";
+import type { GitHubRepo } from "../github-api";
 import type { RankingOutcome } from "../rankings/types";
-import type { ResultsPageModel, SourceInfo, SourceResult } from "./model";
+import type { RepoSummary, ResultsPageModel, SourceInfo, SourceResult } from "./model";
 
 function sourceOf(outcome: RankingOutcome): SourceInfo {
   const { id, name, homepage, license, attribution, cadence } = outcome.source;
@@ -51,14 +52,32 @@ export function coverageNote(sourceCount: number): string {
     : `${String(sourceCount)} ranking sources are connected so far; more are coming.`;
 }
 
-/** The live page's model for `repo`. No GitHub lookup yet, so the header is owner/repo only. */
+/**
+ * The repo header: owner/repo as shown, plus GitHub's facts when GitHub confirmed the repo
+ * (Phase 2). Without a GitHub answer the header is owner/repo only, as in Phase 1.
+ */
+function repoSummary(repo: RepoRef, github: GitHubRepo | undefined): RepoSummary {
+  if (github === undefined) return { owner: repo.owner, repo: repo.repo };
+  return {
+    owner: repo.owner,
+    repo: repo.repo,
+    verified: true,
+    ...(github.description === undefined ? {} : { description: github.description }),
+    stars: github.stars,
+    archived: github.archived,
+    url: github.htmlUrl,
+  };
+}
+
+/** The live page's model for `repo`; `github`: GitHub's answer, when it confirmed the repo. */
 export function buildResultsPage(
   repo: RepoRef,
   outcomes: readonly RankingOutcome[],
   generatedAt: string,
+  github?: GitHubRepo,
 ): ResultsPageModel {
   return {
-    repo: { owner: repo.owner, repo: repo.repo },
+    repo: repoSummary(repo, github),
     results: outcomes.map(toSourceResult),
     generatedAt,
     sample: false,

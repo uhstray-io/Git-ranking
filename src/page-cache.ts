@@ -7,21 +7,24 @@
  * `?x=<random>` cannot bypass the cache; a trailing slash or `.git` maps to the same entry.
  *
  * A stored entry is a synthetic 200 response: the page body, its real status, content type and
- * outcome in headers, and `Cache-Control: max-age=<edge TTL>` for the outcome (src/outcome.ts).
+ * outcome in headers (and, for a 301 to GitHub's spelling, the target path), and
+ * `Cache-Control: max-age=<edge TTL>` for the outcome (src/outcome.ts). Each spelling of a
+ * path has its own entry, so a redirect stored for `/OctoCat/x` is never served for the
+ * canonical `/octocat/X`, and HTML and JSON never share one.
  * The headers visitors get (browser Cache-Control, X-Robots-Tag) are rebuilt from the stored
  * outcome on every hit, so a hit is served exactly like the miss that stored it. Cache failures
  * count as a miss and never fail the page (same rule as src/rankings/cache.ts).
  */
-import type { RepoRef } from "./github";
+import { parseRepoPath, type RepoRef } from "./github";
 import type { Classification, PageOutcome } from "./outcome";
 import type { ResponseCache } from "./rankings/types";
 
 /**
  * Bump when stored pages would no longer be served correctly: the entry format changed, or the
  * page markup changed so that a stored page would not match the current public/styles.css
- * ("2": the Broadsheet redesign).
+ * ("2": the Broadsheet redesign; "3": Phase 2, GitHub identity, redirects and the 404 page).
  */
-export const PAGE_CACHE_VERSION = "2";
+export const PAGE_CACHE_VERSION = "3";
 
 export type Representation = "html" | "json";
 
@@ -30,11 +33,15 @@ export interface CachedPage extends Classification {
   readonly status: number;
   readonly contentType: string;
   readonly body: string;
+  /** For a 301: the target path, `/<owner>/<repo>` (resolved against the request's origin). */
+  readonly location?: string;
 }
 
 const STATUS_HEADER = "x-gitranking-status";
 const OUTCOME_HEADER = "x-gitranking-outcome";
 const COMPLETE_HEADER = "x-gitranking-complete";
+const IDENTITY_FAILED_HEADER = "x-gitranking-identity-failed";
+const LOCATION_HEADER = "x-gitranking-location";
 
 const OUTCOMES: ReadonlySet<string> = new Set<PageOutcome>([
   "ranked",
@@ -42,6 +49,7 @@ const OUTCOMES: ReadonlySet<string> = new Set<PageOutcome>([
   "unverified",
   "unavailable",
   "not-found",
+  "redirect",
 ]);
 
 function isOutcome(value: string | null): value is PageOutcome {
@@ -69,13 +77,16 @@ export async function readPage(cache: ResponseCache, key: string): Promise<Cache
     const outcome = stored.headers.get(OUTCOME_HEADER);
     const complete = stored.headers.get(COMPLETE_HEADER);
     const contentType = stored.headers.get("content-type");
+    const location = stored.headers.get(LOCATION_HEADER);
     if (
       !Number.isInteger(status) ||
       status < 200 ||
       status > 599 ||
       !isOutcome(outcome) ||
       (complete !== "true" && complete !== "false") ||
-      contentType === null
+      contentType === null ||
+      // A redirect must carry a valid repo path, and only a redirect may carry one.
+      (outcome === "redirect") !== (location !== null && parseRepoPath(location) !== null)
     ) {
       return undefined;
     }
@@ -83,8 +94,12 @@ export async function readPage(cache: ResponseCache, key: string): Promise<Cache
       status,
       outcome,
       complete: complete === "true",
+      ...(stored.headers.get(IDENTITY_FAILED_HEADER) === "true"
+        ? { identityFailed: true as const }
+        : {}),
       contentType,
       body: await stored.text(),
+      ...(location === null ? {} : { location }),
     };
   } catch {
     return undefined;
@@ -106,6 +121,8 @@ export async function writePage(
       [STATUS_HEADER]: String(page.status),
       [OUTCOME_HEADER]: page.outcome,
       [COMPLETE_HEADER]: String(page.complete),
+      ...(page.identityFailed === true ? { [IDENTITY_FAILED_HEADER]: "true" } : {}),
+      ...(page.location === undefined ? {} : { [LOCATION_HEADER]: page.location }),
     },
   });
   try {

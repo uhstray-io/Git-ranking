@@ -13,9 +13,10 @@ GitHub repositories, and where that repo sits on each.
 Status: a preview; every push to `main` deploys it to https://gitranking.com. Routing and
 validation work, and **one ranking source is connected: Rising Repos** (owned by the user), looked
 up live per request with an edge cache. Every valid `/<owner>/<repo>` gets a page: ranked,
-"not ranked yet", "couldn't be checked" or, with a GitHub token, a 404 or a 301 to GitHub's
-name (Phases 1 and 2 of [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md) are
-done; Phase 2 is active once the user stores the `GITHUB_TOKEN` secret). Which further sources
+"not ranked yet", "couldn't be checked" or, with GitHub credentials, a 404 or a 301 to
+GitHub's name (Phases 1 and 2 of [docs/plans/every-repo-page.md](docs/plans/every-repo-page.md)
+are done; Phase 2 is active once the user stores the GitHub App's three `GITHUB_APP_*`
+secrets, preferred, or the `GITHUB_TOKEN` secret). Which further sources
 to use, how to fetch them, storage for crawled lists and the UI approach are open decisions,
 listed in [docs/architecture.md](docs/architecture.md#open-decisions). Do not pick one of
 those on your own: propose it to the user.
@@ -27,7 +28,8 @@ src/
   index.ts              Worker entry: www redirect, method check, routing, assets fallback,
                         repo pages (page cache, page deadline, GitHub identity, 301s,
                         outcome headers)
-  env.ts                WorkerEnv: the generated Env plus optional secrets (GITHUB_TOKEN)
+  env.ts                WorkerEnv: the generated Env plus optional secrets (GITHUB_TOKEN,
+                        GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY)
   router.ts             matchRoute(url, { previewRoutes }) -> home | lookup | repo |
                         repo-redirect | robots | preview-* | not-found, and
                         wwwRedirectTarget() (both pure)
@@ -40,7 +42,11 @@ src/
   github.ts             GitHub owner/repo naming rules, parseRepoPath(), parseDeepRepoPath(),
                         parseRepoInput(), repoKey()
   github-api.ts         GitHub identity: resolveRepo() via GET /repos/{owner}/{repo}
-                        (token, identity cache with ETag, budget guard, one safe redirect)
+                        (App token or GITHUB_TOKEN, identity cache with ETag, budget guard
+                        per credential, one safe redirect)
+  github-app.ts         GitHub App: PEM parsing (PKCS#1 wrapped as PKCS#8), RS256 JWT,
+                        installation-token mint, InstallationTokens (memory only, shared
+                        mint, refresh, backoff), appCredential()
   user-agent.ts         userAgent(PUBLIC_ORIGIN), sent to every upstream
   pages.ts              Server-rendered HTML pages and shared layout (no framework)
   html.ts               escapeHtml()
@@ -65,7 +71,9 @@ public/                 Static files, served through the ASSETS binding when no 
 test/                   Vitest tests (run inside workerd); own tsconfig.json
   support.ts            Test doubles: MemoryCache, stub fetches, fixed clock, RECORDINGS
   fixtures/risingrepos/ Recorded live Rising Repos answers (verbatim) used by the tests
-  fixtures/github/      Recorded GitHub API answers (constructed ones say so in "note")
+  fixtures/github/      Recorded GitHub API answers (constructed ones say so in "note";
+                        app-token-*.json are constructed mint answers)
+  github-app*.test.ts   GitHub App unit tests and repo pages with the App (generated keys)
   sources/              One test file per ranking source
   contract/             Live contract checks (npm run contract:*; never in npm run check)
 docs/architecture.md    Request flow, module boundaries, open decisions
@@ -95,6 +103,7 @@ Requires Node.js >= 22.19 (CI uses Node 24, see `.nvmrc`) and npm.
 | Build bundle without deploying              | `npm run build` (writes `dist/`)           |
 | Live Rising Repos contract check (network)  | `npm run contract:risingrepos`             |
 | Live GitHub API contract check (network)    | `npm run contract:github`                  |
+| Live GitHub App contract check (network)    | `npm run contract:github-app`              |
 
 `npm run check` = `types:check` + `typecheck` + `lint` + `format:check` + `test`. CI runs exactly
 this. It must pass before you commit.
@@ -114,6 +123,20 @@ only to api.github.com and never caches or renders it. Everything must keep work
 it (Phase 1 behaviour), and tests use made-up tokens. `npm run contract:github` uses a token
 from the environment or `.dev.vars` when one is set and must never print it; without one it
 runs unauthenticated (a few requests against GitHub's 60-an-hour anonymous limit).
+
+The GitHub App secrets `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and
+`GITHUB_APP_PRIVATE_KEY` (README "GitHub App") follow the same rules: they are the user's, and
+agents never create, read, set or print them, never generate or download an App key, and never
+put a real value in `.dev.vars.example`, fixtures, tests or logs. Code reads them only from
+`env` (typed in `src/env.ts`) and passes them only to `src/github-app.ts`. The private key
+only signs the App's JWT; the JWT goes only to api.github.com's access-token endpoint; the
+installation token is kept only in module memory and sent only to api.github.com. None of the
+key, the JWT or a token may reach the Cache API, a response, a log, an error message or a
+rendered page. Partial or malformed App secrets are ignored (fallback to `GITHUB_TOKEN`, then
+Phase 1). Tests generate RSA keys at run time with `crypto.subtle`: **never commit a private
+key file**, not even a test one (secret scanners flag them). `npm run contract:github-app`
+reads the App secrets from the environment or `.dev.vars`, skips without them, and prints
+token lengths only.
 
 ## Conventions
 
@@ -170,7 +193,8 @@ runs unauthenticated (a few requests against GitHub's 60-an-hour anonymous limit
   `npm run check`. Only add a source once the user has chosen it.
 - GitHub identity (`src/github-api.ts`): only a definite GitHub 404 (or a private repository)
   may produce a 404 page; every other failure is "unknown" and renders as before. Never follow
-  a redirect off api.github.com. Tests stub GitHub with `stubGitHub` and the recordings in
+  a redirect off api.github.com, and never follow one from the App's token endpoint. Budget
+  records are per credential kind (`budgetCacheKey("app" | "pat")`); never let them mix. Tests stub GitHub with `stubGitHub` and the recordings in
   `test/fixtures/github/`; record new ones sparingly and keep only content, caching, location
   and rate-limit headers (no request ids, dates or anything identifying).
 - Rising Repos (`src/rankings/sources/risingrepos.ts`): the user's own site. Read its docs in the

@@ -11,3 +11,11 @@ PREVIEW_ROUTES=true
 # pages say "We haven't confirmed ... exists" and never call GitHub. Uncomment and paste the
 # token after the "=" to try it locally; never put a real token in this example file.
 # GITHUB_TOKEN=
+
+# GitHub App (README "GitHub App"): preferred over GITHUB_TOKEN when all three are set. The
+# key spans several lines; for a one-off local check it is simpler to set these three in the
+# PowerShell session instead (README step 5) than to put the key in .dev.vars. Never put real
+# values in this example file.
+# GITHUB_APP_ID=
+# GITHUB_APP_INSTALLATION_ID=
+# GITHUB_APP_PRIVATE_KEY=

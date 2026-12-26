@@ -235,6 +235,93 @@ Agents never create or store this token. The steps below are for the maintainer.
    or the plain "not ranked yet" page, GitHub rejected the token (expired, revoked or mistyped):
    store it again.
 
+## GitHub App
+
+The same GitHub lookups can run as the site's own **GitHub App** (`git-ranking-site`) instead
+of your personal token, so they use the App installation's allowance and not your personal
+5,000 requests an hour. The Worker uses the App when all three secrets below are set and
+well-formed; otherwise it falls back to `GITHUB_TOKEN`, and without either it makes no GitHub
+calls (as before). If the App cannot get a token (bad key, GitHub down), the Worker waits a
+minute before trying again and uses `GITHUB_TOKEN` meanwhile, if set.
+
+| Secret                       | Value                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`              | The App's **Client ID** (preferred by GitHub, e.g. `Iv23li...`) or its numeric **App ID**; either works |
+| `GITHUB_APP_INSTALLATION_ID` | The numeric id of the App's installation on your account                                                |
+| `GITHUB_APP_PRIVATE_KEY`     | The App's private key: the whole `.pem` file GitHub downloads                                           |
+
+Agents never create, read or store these. The steps below are for the maintainer.
+
+1. **Register and install the App.** Done: `git-ranking-site`, on your personal account,
+   installed with no repository permissions and no selected repositories. GitHub's docs say "The
+   app will always have at least read-only access to all public repositories on GitHub"
+   (https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), which is
+   all the site reads. Settings to confirm (to be completed from the research notes):
+   - Permissions: none.
+   - Webhook: inactive.
+   - Where it can be installed: only on this account.
+
+2. **Find the ids.**
+   - Client ID and App ID: on the App's settings page (**Settings** > **Developer settings** >
+     **GitHub Apps** > `git-ranking-site` > **General**; unverified: exact labels).
+   - Installation ID: the number at the end of `https://github.com/settings/installations/<id>`
+     (open **Settings** > **Applications** > **Installed GitHub Apps** > `git-ranking-site` >
+     **Configure**; unverified), or the `id` from `GET /users/<your-username>/installation`
+     called with the App's JWT.
+
+3. **Generate a private key** on the App's settings page (**Private keys** > **Generate a
+   private key**). GitHub downloads a `.pem` file (`BEGIN RSA PRIVATE KEY`, PKCS#1); the Worker
+   reads that format as it is (and PKCS#8 too).
+
+4. **Push the code first**, then store the secrets. Each `wrangler secret put` (and each save
+   in the dashboard) deploys a new version of the Worker at once, using the code already
+   deployed. In PowerShell, from a checkout of this repository:
+
+   ```powershell
+   npx wrangler login                                  # once
+   npx wrangler secret put GITHUB_APP_ID               # paste the Client ID (or App ID) at the prompt
+   npx wrangler secret put GITHUB_APP_INSTALLATION_ID  # paste the installation id
+   Get-Content -Raw .\app.pem | npx wrangler secret put GITHUB_APP_PRIVATE_KEY
+   npx wrangler secret list                            # all three listed; values are never shown
+   ```
+
+   The key is piped, not pasted, because it spans several lines. Wrangler's docs say
+   `secret put` "can also receive piped input"
+   (https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret-put); per the
+   research notes, Wrangler 4.177.0 keeps the inner line breaks and trims only trailing
+   whitespace (not checked by this branch's author). Pasting the key into the dashboard
+   (**Workers & Pages** > `git-ranking` > **Settings** > **Variables and Secrets**) also works:
+   whether the form keeps the line breaks is unverified, and the Worker reads the key either
+   way (line breaks, spaces, `\n` escapes or none). **Reload the dashboard form after any push
+   before saving**, so the save does not start from an outdated version.
+
+   Then keep the `.pem` somewhere safe (a password manager) or delete it; never commit it.
+
+5. **Optional: check it live from your machine.** Without writing the key into a file in the
+   repository, set the secrets for this PowerShell session only and run the contract check:
+
+   ```powershell
+   $env:GITHUB_APP_ID = "Iv23li..."                     # your Client ID or App ID
+   $env:GITHUB_APP_INSTALLATION_ID = "12345678"         # your installation id
+   $env:GITHUB_APP_PRIVATE_KEY = Get-Content -Raw .\app.pem
+   $env:GITHUB_TOKEN = "github_pat_..."                 # optional: also compares the two allowances
+   npm run contract:github-app
+   Remove-Item Env:GITHUB_APP_ID, Env:GITHUB_APP_INSTALLATION_ID, Env:GITHUB_APP_PRIVATE_KEY
+   Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+   ```
+
+   It mints a token, reads `torvalds/linux` and `octocat/Hello-World` with it, checks a 304, a
+   404 and a 301, and (with `GITHUB_TOKEN`) whether App calls move your personal counter. It
+   prints statuses, rate-limit headers and token lengths, never a token, the JWT or the key.
+   Without the three App secrets it skips and says why.
+
+6. **Rotating the key.** Per GitHub's docs (quoted in the research notes, not re-read here),
+   App keys "do not expire and instead need to be manually revoked", and an App can have up
+   to 25. To rotate: generate a new key, store it (step 4), check a page,
+   then delete the old key on the App's settings page. To stop using the App, delete the three
+   secrets (`npx wrangler secret delete GITHUB_APP_ID`, and so on); the Worker falls back to
+   `GITHUB_TOKEN`.
+
 ## Contributing
 
 Humans and AI agents follow [AGENTS.md](AGENTS.md): layout, commands, conventions and git

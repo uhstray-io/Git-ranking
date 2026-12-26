@@ -5,8 +5,9 @@ This document describes the intended shape. Anything under
 [Open decisions](#open-decisions) is deliberately not implemented yet. How every repository
 gets a page is planned in [plans/every-repo-page.md](plans/every-repo-page.md); Phases 1 and 2
 are implemented (see [Repo page outcomes](#repo-page-outcomes)). Phase 2 (GitHub identity) is
-active only once the `GITHUB_TOKEN` secret exists (README "GitHub token"); without it every
-page behaves as in Phase 1.
+active only once GitHub credentials exist: the GitHub App's three `GITHUB_APP_*` secrets
+(README "GitHub App", preferred) or the `GITHUB_TOKEN` secret (README "GitHub token"); without
+either every page behaves as in Phase 1.
 
 ## Request flow
 
@@ -46,10 +47,12 @@ Worker: src/index.ts  handleRequest()
         "error" outcome with a visitor-safe message instead of failing the page. A source
         still running at the deadline becomes "<name> did not answer in time."
         Today: Rising Repos only (see "Rising Repos" below)
-      b. resolveRepo(repo, { token: env.GITHUB_TOKEN, ... })   src/github-api.ts
-        no token → "unchecked" at once, no I/O (Phase 1). Otherwise the identity cache, else
+      b. resolveRepo(repo, { token: env.GITHUB_TOKEN, app, ... })   src/github-api.ts
+        app = appCredential(env, installationTokens, ...)            src/github-app.ts
+        no credential → "unchecked" at once, no I/O (Phase 1). Otherwise the identity cache,
+        else an installation token (in memory, minted when needed) or GITHUB_TOKEN, and
         GET api.github.com/repos/<o>/<r> (1.5 s, one 301 hop) → found | not-found | failed.
-        See "GitHub identity" below.
+        See "GitHub identity" and "GitHub App" below.
    5. GitHub spells the name differently (rename, transfer, casing) → 301 to /<full_name>
       classify(outcomes, identity) → ranked | not-ranked | unverified | unavailable |
                                      not-found                    src/outcome.ts (pure)
@@ -137,6 +140,7 @@ deliberately.
 | -------------------------- | ------------------------------------------------------ | ----------------------------------- |
 | `src/github.ts`            | GitHub naming rules, `RepoRef`, path parsing           | nothing                             |
 | `src/github-api.ts`        | GitHub identity: REST call, cache, ETag, budget guard  | `github`, `user-agent`, types       |
+| `src/github-app.ts`        | GitHub App: key parsing, JWT, mint, in-memory tokens   | `github-api`, `user-agent`          |
 | `src/env.ts`               | `WorkerEnv`: generated `Env` plus optional secrets     | nothing (types only)                |
 | `src/user-agent.ts`        | The User-Agent sent to upstreams                       | nothing                             |
 | `src/router.ts`            | URL → `Route` (pure, no I/O)                           | `github`                            |
@@ -259,14 +263,16 @@ rising-repos-site (`docs/agent-access.md`, `RUNBOOK.md`), and from live answers 
 - `routes`: Custom Domains `gitranking.com` and `www.gitranking.com`. `wrangler deploy`
   attaches them; Cloudflare creates their DNS records and certificates. With routes set and no
   `workers_dev` key, wrangler leaves the `*.workers.dev` URL disabled.
-- Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. One is
-  used: `GITHUB_TOKEN` (optional; README "GitHub token"). It is typed in `src/env.ts`
+- Secrets: `.dev.vars` locally (git-ignored), `wrangler secret put` in production. All are
+  optional: `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY`
+  (README "GitHub App"), and `GITHUB_TOKEN` (README "GitHub token"). They are typed in
+  `src/env.ts`
   (`WorkerEnv extends Env`), not declared in `wrangler.jsonc`: Cloudflare's `secrets.required`
   would make `wrangler deploy` fail while the secret is unset and would stop `wrangler dev`
   loading undeclared `.dev.vars` keys, and its docs say to type optional secrets in "your own
   interface that extends your generated `Env`"
   (https://developers.cloudflare.com/workers/configuration/secrets/). So
-  `worker-configuration.d.ts` does not mention it.
+  `worker-configuration.d.ts` does not mention them.
 
 ## Deployment
 
@@ -420,7 +426,8 @@ the single table of statuses, lifetimes and robots directives:
 
 `src/github-api.ts` (plan §4.2, §8; Phase 2). One call per repository to
 `GET https://api.github.com/repos/<owner>/<repo>` (lowercased) with `Authorization: Bearer
-<GITHUB_TOKEN>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`
+<token>` (the GitHub App's installation token, else `GITHUB_TOKEN`; see
+[GitHub App](#github-app)), `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`
 (the newest supported version, https://docs.github.com/en/rest/about-the-rest-api/api-versions)
 and the site's User-Agent (`src/user-agent.ts`, from `PUBLIC_ORIGIN`). 1.5 s for the whole
 lookup, raced against the page deadline, no retries.
@@ -437,19 +444,24 @@ lookup, raced against the page deadline, no retries.
 
 - **Identity cache:** Cache API, per data centre, keyed by the lowercased API URL plus
   `?gitranking=identity-v1` (so every casing shares one entry). It stores only the parsed
-  fields (id, name, description, stars, archived, html_url), the ETag and its URL; never the
-  token. A rename also stores the answer under the new name. After 24 h a found answer is
+  fields (id, name, description, stars, archived, html_url), the ETag and its URL; never a
+  token. It is shared by both credentials (public data); an ETag taken with one credential may
+  not match under the other, which only costs a 200 instead of a 304. A rename also stores the answer under the new name. After 24 h a found answer is
   revalidated with `If-None-Match`; "Making a conditional request does not count against your
   primary rate limit if a `304` response is returned", when "correctly authorized with an
   `Authorization` header"
   (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).
   If revalidation fails, the last found answer (at most a week old) is used.
 - **Budget guard:** `x-ratelimit-limit`, `-remaining` and `-reset` (UTC epoch seconds) from
-  each answer are stored per data centre once they limit calls. Below
+  each answer are stored per data centre and per credential kind
+  (`?gitranking=budget-v2&cred=app` or `&cred=pat`, so the two allowances never mix) once
+  they limit calls. Below
   `BUDGET_LOW_FRACTION` (20 %) of the limit left, GitHub is asked only for repositories a
   source ranks (others show as unverified); at `BUDGET_STOP_REMAINING` (0) left, not at all
   until the reset. A `retry-after` (secondary limit) pauses calls for that long, a 429 or
-  secondary-limit 403 without one for 60 s, a 401 (expired or revoked token) for 5 min.
+  secondary-limit 403 without one for 60 s, a 401 (expired or revoked token) for 5 min. Each
+  pause applies to the credential that got it: a spent App budget falls back to
+  `GITHUB_TOKEN`, and the other way round.
 - **Redirects:** only to `https://api.github.com/repositories/<id>` or `/repos/<o>/<r>` (no
   other host, port or credentials), at most `MAX_REDIRECTS` (1), never to a URL already
   visited.
@@ -464,6 +476,33 @@ lookup, raced against the page deadline, no retries.
 - **Known limit:** a repository renamed A → B and back to A within a day can leave a stored
   301 in one data centre pointing the wrong way until its 1-day TTL ends (the identity cache
   heals itself, the page cache cannot be purged per entry).
+
+## GitHub App
+
+`src/github-app.ts`. When `GITHUB_APP_ID` (Client ID or App ID), `GITHUB_APP_INSTALLATION_ID`
+and `GITHUB_APP_PRIVATE_KEY` are all set and well-formed, GitHub is asked with an
+installation token of the site's App (`git-ranking-site`, installed with no permissions; every
+App can read public repositories). Partial or malformed App secrets are ignored.
+
+- **Key:** PKCS#1 (`BEGIN RSA PRIVATE KEY`, what GitHub downloads) is wrapped in a PKCS#8
+  envelope with the rsaEncryption AlgorithmIdentifier, since Web Crypto imports only
+  `pkcs8`; PKCS#8 is taken as is. Line breaks may be real, CRLF, literal `\n`, spaces or
+  missing. Imported once per isolate, non-extractable.
+- **JWT:** RS256, `iat` now - 60 s, `exp` now + 9 min, `iss` the secret as given (GitHub
+  recommends the Client ID).
+- **Mint:** `POST /app/installations/<id>/access_tokens` with no body (asking to narrow it to
+  `metadata: read` would request a permission the installation lacks), 1.5 s, no redirect
+  followed. Only a 201 with a non-empty `token` and a valid `expires_at` counts.
+- **Storage:** the token stays in module memory, per isolate, never in the Cache API, a
+  response, a log or an error; neither does the JWT or the key. Reused until 5 minutes before
+  expiry; concurrent requests share one mint (bounded wait); after a failed mint, no new mint
+  for 60 s, during which `GITHUB_TOKEN` is used if set, else the page is "unverified".
+- **401:** a 401 to an App token drops it and re-mints once for that request; a second 401
+  pauses the App's budget for 5 minutes (the token's budget is untouched).
+- **Tests:** keys generated at test time (no key file in the repository), constructed mint
+  answers in `test/fixtures/github/app-token-*.json`, `test/github-app.test.ts` and
+  `test/github-app-pages.test.ts` (including checks that no token, JWT or key material reaches
+  a cache entry, body or header). `npm run contract:github-app` checks the live App.
 
 ## Open decisions
 

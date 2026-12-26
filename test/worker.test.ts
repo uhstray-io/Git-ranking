@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import * as entry from "../src/index";
 import { handleRequest } from "../src/index";
+import { STYLESHEET_HREF } from "../src/pages";
 import type { RankingSource } from "../src/rankings/types";
 import { fixedClock, MemoryCache, noFetch } from "./support";
 
@@ -27,9 +28,11 @@ describe("worker", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       const body = await res.text();
-      expect(body).toContain('<h1 id="hero-title" class="hero-title">Git Ranking</h1>');
+      expect(body).toContain(
+        '<h1 id="hero-title">Where a repository <em>stands</em>, across the web.</h1>',
+      );
       expect(body).toContain("See where any GitHub repository ranks across the web.");
-      expect(body).toContain('<link rel="stylesheet" href="/styles.css">');
+      expect(body).toContain(`<link rel="stylesheet" href="${STYLESHEET_HREF}">`);
       expect(body).toContain('<a class="skip-link" href="#main">');
     });
 
@@ -37,19 +40,19 @@ describe("worker", () => {
       const body = await (await get("/")).text();
       const host = new URL(env.PUBLIC_ORIGIN).host;
       expect(host).toContain("ranking");
-      expect(body).toContain('git<mark class="swap-out">hub</mark>.com/owner/repo');
+      expect(body).toContain("git<del>hub</del><ins>ranking</ins>");
       const [before, after] = host.split("ranking");
       expect(body).toContain(
-        `${before ?? ""}<mark class="swap-in">ranking</mark>${after ?? ""}/owner/repo`,
+        `${before ?? ""}<span class="swap-in">ranking</span>${after ?? ""}/owner/repo`,
       );
     });
 
     it("has a labelled GET lookup form that works without JavaScript", async () => {
       const body = await (await get("/")).text();
-      expect(body).toMatch(/<form class="lookup card" action="\/lookup" method="get"/);
-      expect(body).toContain('<label class="field-label" for="q">GitHub repository link</label>');
+      expect(body).toMatch(/<form class="lookup" action="\/lookup" method="get"/);
+      expect(body).toContain('<label class="lookup-label" for="q">Look up a repository</label>');
       expect(body).toMatch(/<input [^>]*id="q" name="q" type="text"[^>]* required /);
-      expect(body).toContain('<button class="button" type="submit">');
+      expect(body).toContain('<button class="btn" type="submit">');
       expect(body).not.toContain("<script");
       expect(body).not.toContain('aria-invalid="true"');
     });
@@ -68,14 +71,18 @@ describe("worker", () => {
 
     it("says one source is connected and more are coming", async () => {
       const body = await (await get("/")).text();
-      expect(body).toContain("More sources coming soon");
-      expect(body).toContain("One ranking site is connected so far: Rising Repos");
+      expect(body).toContain(
+        'One ranking site is connected so far: <a href="https://risingrepos.com/">Rising Repos</a>, which tracks',
+      );
+      expect(body).toContain("More sources are coming.");
       expect(body).toContain("Not affiliated with or endorsed by GitHub.");
     });
 
     it("loads no third-party resources", async () => {
       const body = await (await get("/")).text();
-      expect(body).not.toMatch(/(?:src|href)="(?:https?:)?\/\/(?!github\.com\/)/);
+      // Links to other sites are fine; stylesheets, fonts, icons and images are same-origin.
+      expect(body).not.toMatch(/<link [^>]*href="(?:https?:)?\/\//);
+      expect(body).not.toMatch(/\ssrc=/);
     });
   });
 
@@ -119,7 +126,7 @@ describe("worker", () => {
       expect(body).toContain('aria-invalid="true"');
       expect(body).toContain('aria-describedby="q-error q-hint"');
       expect(body).toContain(`value="${q}"`);
-      expect(body).toContain('<form class="lookup card" action="/lookup" method="get"');
+      expect(body).toContain('<form class="lookup lookup-invalid" action="/lookup" method="get"');
     });
 
     it.each(["/lookup", "/lookup?q=", "/lookup?q=%20%20"])(
@@ -167,12 +174,12 @@ describe("worker", () => {
     const res = await get("/octocat/hello-world");
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain('<span class="repo-owner">octocat/</span>hello-world</h1>');
+    expect(body).toContain('<span class="repo-owner">octocat/</span>hello-world</');
     expect(body).toContain('href="https://github.com/octocat/hello-world"');
     expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
-    expect(body).toContain('<header class="site-header">');
+    expect(body).toContain('<header class="masthead">');
     expect(body).toContain('<footer class="site-footer">');
-    expect(body).toContain('<link rel="stylesheet" href="/styles.css">');
+    expect(body).toContain(`<link rel="stylesheet" href="${STYLESHEET_HREF}">`);
     expect(body).not.toContain("Sample data");
   });
 
@@ -203,8 +210,8 @@ describe("worker", () => {
       expect(res.headers.get("x-robots-tag")).toBe("noindex");
       const body = await res.text();
       expect(body).toContain('<meta name="robots" content="noindex">');
-      expect(body).toContain("<h1>Not found</h1>");
-      expect(body).toContain('<header class="site-header">');
+      expect(body).toContain('<h1 id="nf-title">Not found</h1>');
+      expect(body).toContain('<header class="masthead">');
       expect(body).toContain('action="/lookup"');
     },
   );
@@ -242,7 +249,7 @@ describe("worker", () => {
     it("still renders the HTML 404 for a missing file", async () => {
       const res = await get("/missing.css");
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("<h1>Not found</h1>");
+      expect(await res.text()).toContain('<h1 id="nf-title">Not found</h1>');
     });
   });
 
@@ -286,6 +293,7 @@ describe("worker", () => {
       const csp = res.headers.get("content-security-policy") ?? "";
       expect(csp).toContain("default-src 'none'");
       expect(csp).toContain("style-src 'self'");
+      expect(csp).toContain("font-src 'self'");
       expect(csp).toContain("frame-ancestors 'none'");
       expect(csp).not.toContain("unsafe-inline");
       expect(csp).not.toContain("script-src");

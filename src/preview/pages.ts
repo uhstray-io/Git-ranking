@@ -18,20 +18,23 @@ export function renderPreviewIndex(variants: readonly PreviewVariant[]): string 
   const items = variants
     .map(
       (v) =>
-        `<li><a class="card card-link preview-link" href="${escapeHtml(previewResultsPath(v))}"><span class="preview-link-title">${escapeHtml(v.title)}</span><span class="preview-link-path"><code>${escapeHtml(previewResultsPath(v))}</code></span><span class="preview-link-description">${escapeHtml(v.description)}</span></a></li>`,
+        `<li><a class="preview-link" href="${escapeHtml(previewResultsPath(v))}"><span class="preview-link-title">${escapeHtml(v.title)}</span><code class="preview-link-path">${escapeHtml(previewResultsPath(v))}</code><span class="preview-link-description">${escapeHtml(v.description)}</span></a></li>`,
     )
     .join("\n");
   return layout(
     { title: `Design previews · ${SITE_NAME}`, noindex: true },
     `${renderSampleBanner()}
-<section class="page-head">
-<p class="eyebrow">Dev only</p>
-<h1>Design previews</h1>
+<section class="page-head" aria-labelledby="preview-title">
+<p class="smallcaps">Dev only</p>
+<h1 id="preview-title">Design previews</h1>
 <p class="page-lede">Mockups of the repository results page with sample data. These pages exist only when <code>PREVIEW_ROUTES</code> is <code>"true"</code>; on the live site they return 404.</p>
 </section>
-<section aria-labelledby="variants-title">
-<h2 id="variants-title" class="section-title">Results page</h2>
-<ul class="preview-grid" role="list">
+<section class="section" aria-labelledby="variants-title">
+<div class="section-head">
+<h2 id="variants-title">Results page</h2>
+<p>One variant per state the page has to show.</p>
+</div>
+<ul class="preview-list" role="list">
 ${items}
 </ul>
 </section>`,

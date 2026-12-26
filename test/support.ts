@@ -123,3 +123,20 @@ export const brokenCache: ResponseCache = {
 export function fixedClock(iso: string): () => Date {
   return () => new Date(iso);
 }
+
+/**
+ * The visible text of an HTML page: tags dropped, whitespace collapsed, the few entities the
+ * renderer uses decoded. Copy checks use this, so markup inside a sentence (an `<em>`, a
+ * `<time>`) cannot make a `not.toContain` pass vacuously.
+ */
+export function pageText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&middot;/g, "·")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ");
+}

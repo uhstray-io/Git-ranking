@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { findPreviewVariant, PREVIEW_VARIANTS, SAMPLE_SOURCES } from "../src/preview/fixtures";
 import type { ResultsPageModel, SourceInfo, SourceResult } from "../src/results/model";
-import { renderResultsPage } from "../src/results/render";
+import { STYLESHEET_HREF } from "../src/pages";
+import { NOT_RANKED_HEADLINE, renderResultsPage } from "../src/results/render";
+import { pageText } from "./support";
 
 const CSP_UNSAFE = /<script|<style|\sstyle=|\son[a-z]+=/i;
 
@@ -27,16 +29,14 @@ function block(html: string, className: string, tag: string): string {
 
 /** Source ids of the cards, in page order. */
 function cardOrder(html: string): string[] {
-  return [...html.matchAll(/<article class="card result-card [^"]*" id="source-([^"]+)"/g)].map(
+  return [...html.matchAll(/<article class="entry result-card [^"]*" id="source-([^"]+)"/g)].map(
     (m) => m[1] ?? "",
   );
 }
 
 /** Source ids the "At a glance" tiles link to, in order. */
 function tileOrder(html: string): string[] {
-  return [...html.matchAll(/<a class="card card-link highlight" href="#source-([^"]+)"/g)].map(
-    (m) => m[1] ?? "",
-  );
+  return [...html.matchAll(/<a class="figure" href="#source-([^"]+)"/g)].map((m) => m[1] ?? "");
 }
 
 /** The "Sources & licenses" entry for one source, by name. */
@@ -44,7 +44,7 @@ function credit(html: string, name: string): string {
   const section = block(html, "section sources-section", "section");
   const at = section.indexOf(`>${name}</`);
   expect(at, `credit for ${name}`).toBeGreaterThan(-1);
-  const start = section.lastIndexOf('<li class="source-credit">', at);
+  const start = section.lastIndexOf('<li class="source-note"', at);
   return section.slice(start, section.indexOf("</li>", start));
 }
 
@@ -87,8 +87,8 @@ describe("renderResultsPage", () => {
     });
 
     it("uses the shared layout and needs nothing the CSP blocks", () => {
-      expect(html).toContain('<header class="site-header">');
-      expect(html).toContain('<link rel="stylesheet" href="/styles.css">');
+      expect(html).toContain('<header class="masthead">');
+      expect(html).toContain(`<link rel="stylesheet" href="${STYLESHEET_HREF}">`);
       expect(html).not.toMatch(CSP_UNSAFE);
       // No third-party resources: the only src/link-href values are same-origin.
       expect(html).not.toMatch(/\ssrc=/);
@@ -96,13 +96,13 @@ describe("renderResultsPage", () => {
     });
 
     it("keeps the Preview badge and the coming-soon footer", () => {
-      expect(html).toContain('<span class="badge badge-soon">Preview</span>');
+      expect(html).toContain('<span class="tag tag-preview">Preview</span>');
       expect(html).toContain("More ranking sources are coming soon.");
     });
 
     it("shows the repository header with a GitHub link", () => {
       const { owner, repo } = model.repo;
-      expect(html).toContain(`<span class="repo-owner">${owner}/</span>${repo}</h1>`);
+      expect(html).toContain(`<span class="repo-owner">${owner}/</span>${repo}</`);
       expect(html).toContain(`href="https://github.com/${owner}/${repo}"`);
     });
 
@@ -120,13 +120,13 @@ describe("renderResultsPage", () => {
       if (unlisted.length === 0) {
         expect(html).not.toContain("not-listed");
       } else {
-        const line = block(html, "card not-listed", "article");
+        const line = block(html, "entry not-listed", "article");
         expect(line).toContain("Not listed in:</span>");
         for (const r of unlisted) {
           expect(line).toContain(`<a href="${r.source.homepage}">${r.source.name}</a>`);
           expect(html).not.toContain(`id="source-${r.source.id}"`);
         }
-        expect(html.match(/class="card not-listed"/g)).toHaveLength(1);
+        expect(html.match(/class="entry not-listed"/g)).toHaveLength(1);
         expect(line).toContain('<p class="not-listed-checked">Checked');
       }
     });
@@ -147,10 +147,8 @@ describe("renderResultsPage", () => {
 
     it("credits every source on the page under Sources & licenses", () => {
       const section = block(html, "section sources-section", "section");
-      expect(html).toContain(
-        '<h2 id="sources-title" class="section-title">Sources &amp; licenses</h2>',
-      );
-      expect(section.match(/<li class="source-credit">/g)).toHaveLength(model.results.length);
+      expect(html).toContain('<h2 id="sources-title">Sources &amp; licenses</h2>');
+      expect(section.match(/<li class="source-note"/g)).toHaveLength(model.results.length);
       for (const { source, measured } of model.results) {
         const c = credit(html, source.name);
         expect(c).toContain(`href="${source.homepage}"`);
@@ -181,18 +179,18 @@ describe("renderResultsPage", () => {
       "awesome-ecosystems",
       "openssf-scorecard",
     ]);
-    const tiles = block(html, "highlights", "ul");
+    const tiles = block(html, "figures", "ul");
     expect(tiles).toContain(
-      '<span class="highlight-value"><span class="metric-hash">#</span>22</span><span class="highlight-label">All of GitHub</span><span class="highlight-source">GitHub star rank</span>',
+      '<span class="figure-value"><span class="metric-hash">#</span>22</span><span class="figure-label">All of GitHub</span><span class="figure-source">GitHub star rank</span>',
     );
     expect(tiles).toContain(
-      '<span class="highlight-value">Top 0.01%</span><span class="highlight-label">by downloads · npm</span>',
+      '<span class="figure-value">Top 0.01%</span><span class="figure-label">by downloads · npm</span>',
     );
     expect(tiles).toContain(
-      '<span class="highlight-value">87</span><span class="highlight-label">awesome lists</span>',
+      '<span class="figure-value">87</span><span class="figure-label">awesome lists</span>',
     );
     expect(tiles).toContain(
-      '<span class="highlight-value">7.3<span class="metric-max"> / 10</span></span>',
+      '<span class="figure-value">7.3<span class="metric-max"> / 10</span></span>',
     );
     expect(tiles).not.toContain("EvanLi");
   });
@@ -219,7 +217,7 @@ describe("renderResultsPage", () => {
     );
     const scorecard = card(html, "openssf-scorecard");
     expect(scorecard).toContain('7.3<span class="metric-max"> / 10</span>');
-    expect(scorecard).toContain('<rect class="score-bar-fill" width="73" height="4"/>');
+    expect(scorecard).toContain('<rect class="rule-bar-fill" width="73" height="3"/>');
     const openRank = card(html, "opendigger-openrank");
     expect(openRank).toContain("3,708.2");
     expect(openRank).toContain("A score, not a position");
@@ -259,12 +257,12 @@ describe("renderResultsPage", () => {
     const stars = card(html, "github-stars");
     expect(stars).toContain('<span class="metric-hash">#</span>389,120');
     expect(stars).toContain('<span class="metric-hash">#</span>14,210');
-    const tiles = block(html, "highlights", "ul");
+    const tiles = block(html, "figures", "ul");
     expect(tileOrder(html)).toEqual(["github-stars", "awesome-ecosystems"]);
     expect(tiles).toContain('<span class="metric-hash">#</span>38</span>');
     expect(tiles).not.toContain("389,120");
     expect(tiles).not.toContain("14,210");
-    const line = block(html, "card not-listed", "article");
+    const line = block(html, "entry not-listed", "article");
     expect(line).toMatch(
       /Not listed in:<\/span> <a [^>]+>EvanLi\/Github-Ranking<\/a>, <a [^>]+>OpenDigger OpenRank<\/a>, <a [^>]+>OpenSSF Scorecard<\/a><\/p>/,
     );
@@ -276,10 +274,10 @@ describe("renderResultsPage", () => {
 
   it("none: a compact empty state, one not-listed line and no highlights", () => {
     const html = renderResultsPage(variant("none"));
-    const empty = block(html, "card empty-state", "div");
+    const empty = block(html, "outcome empty-state", "section");
     expect(empty).toContain("empty-state-not-ranked");
     expect(empty).toContain(
-      '<p class="empty-state-title">Sorry, this repository has not been ranked yet.</p>',
+      '<h1 id="outcome-title" class="empty-state-title">Sorry, this repository has not been ranked <em>yet</em>.</h1>',
     );
     expect(empty).toContain(
       'We checked 6 ranking sources: awesome.ecosyste.ms (checked <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time>), best-of-lists (checked',
@@ -291,13 +289,13 @@ describe("renderResultsPage", () => {
       "We haven’t confirmed that github.com/sample-org/new-project exists; check the spelling if you expected a page.",
     );
     expect(empty).toContain(
-      '<a href="https://github.com/sample-org/new-project">View sample-org/new-project on GitHub</a>',
+      '<a class="btn" href="https://github.com/sample-org/new-project">View sample-org/new-project on GitHub <span aria-hidden="true">&#8599;</span></a>',
     );
     expect(html).not.toContain("isn’t ranked by any source yet.");
     expect(html).toContain("Sources checked</h2>");
-    expect(html).not.toContain('class="highlights"');
+    expect(html).not.toContain('class="figures"');
     expect(cardOrder(html)).toEqual([]);
-    const line = block(html, "card not-listed", "article");
+    const line = block(html, "entry not-listed", "article");
     expect(line.match(/<a /g)).toHaveLength(6);
     // All checked the same day: a single date.
     expect(line).toContain(
@@ -314,30 +312,30 @@ describe("renderResultsPage", () => {
       "packages-ecosystems",
     ]);
     expect(html.indexOf('id="source-packages-ecosystems"')).toBeLessThan(
-      html.indexOf('class="card not-listed"'),
+      html.indexOf('class="entry not-listed"'),
     );
     const stale = card(html, "best-of-lists");
-    expect(html).toContain('class="card result-card result-ranked result-stale"');
-    expect(stale).toContain('<span class="badge badge-warning">Stale data</span>');
+    expect(html).toContain('class="entry result-card result-ranked result-stale"');
+    expect(stale).toContain('<span class="tag tag-warning">Stale data</span>');
     expect(stale).toContain('class="freshness freshness-stale"');
     expect(stale).toContain("(52 days ago)");
     expect(stale).toContain(
-      '<p class="result-stale-note">Usually updates weekly; last data is 52 days old. The position may have changed.</p>',
+      '<p class="aside result-stale-note">Usually updates weekly; last data is 52 days old. The position may have changed.</p>',
     );
     expect(card(html, "github-stars")).not.toContain("Stale");
     // Stale cards never become highlights.
     expect(tileOrder(html)).toEqual(["github-stars"]);
     const error = card(html, "openssf-scorecard");
-    expect(error).toContain('<span class="badge badge-danger">Unavailable</span>');
+    expect(error).toContain('<span class="tag tag-danger">Unavailable</span>');
     expect(error).toContain("didn&#39;t respond in time");
     const pending = card(html, "packages-ecosystems");
     expect(html).toContain(
       'id="source-packages-ecosystems" aria-labelledby="source-packages-ecosystems-name" aria-busy="true"',
     );
-    expect(pending).toContain('<span class="badge badge-soon">Checking</span>');
+    expect(pending).toContain('<span class="tag tag-muted">Checking</span>');
     expect(pending).toContain('<div class="skeleton" aria-hidden="true">');
-    expect(block(html, "card not-listed", "article")).toContain(
-      '<span class="badge badge-muted">Not ranked</span>',
+    expect(block(html, "entry not-listed", "article")).toContain(
+      '<span class="tag tag-muted">Not ranked</span>',
     );
     expect(html).toContain("1 not ranked &middot; 1 still checking &middot; 1 unavailable");
   });
@@ -431,12 +429,12 @@ describe("renderResultsPage", () => {
     expect(html).toContain(`href="https://evil.example/&quot;${escaped}"`);
     expect(html).toContain(`href="https://tos.example/&quot;${escaped}"`);
     // Every new place a value lands: highlight tile, stale card, not-listed line, credits.
-    expect(block(html, "highlights", "ul")).toContain(
-      `<span class="highlight-label">of 2 · ${escaped}</span><span class="highlight-source">${escaped}</span>`,
+    expect(block(html, "figures", "ul")).toContain(
+      `<span class="figure-label">of 2 · ${escaped}</span><span class="figure-source">${escaped}</span>`,
     );
     expect(card(html, "evil-stale")).toContain("Stale data");
-    expect(block(html, "card not-listed", "article")).toContain(`>${escaped}</a>, <a `);
-    expect(block(html, "card not-listed", "article")).toContain(
+    expect(block(html, "entry not-listed", "article")).toContain(`>${escaped}</a>, <a `);
+    expect(block(html, "entry not-listed", "article")).toContain(
       `<time datetime="${escaped}">${escaped}</time>`,
     );
     const credits = block(html, "section sources-section", "section");
@@ -465,7 +463,7 @@ describe("renderResultsPage", () => {
 
     it("drops the unconfirmed line once GitHub has confirmed the repo exists", () => {
       const html = renderResultsPage({ ...base, repo: { ...base.repo, verified: true } });
-      expect(html).toContain("Sorry, this repository has not been ranked yet.");
+      expect(pageText(html)).toContain(NOT_RANKED_HEADLINE);
       expect(html).not.toContain("We haven’t confirmed");
     });
 
@@ -486,7 +484,7 @@ describe("renderResultsPage", () => {
           { source: second.source, measured: second.measured, status: "error", message: "Down." },
         ],
       });
-      expect(html).not.toContain("Sorry, this repository has not been ranked yet.");
+      expect(pageText(html)).not.toContain(NOT_RANKED_HEADLINE);
       expect(html).toContain("sample-org/new-project couldn’t be checked right now.");
       expect(html).toContain(
         "Not every source could be checked right now, so this is not a final answer yet.",

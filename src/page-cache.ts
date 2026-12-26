@@ -16,8 +16,12 @@ import type { RepoRef } from "./github";
 import type { Classification, PageOutcome } from "./outcome";
 import type { ResponseCache } from "./rankings/types";
 
-/** Bump when stored pages would no longer be served correctly (e.g. the entry format). */
-export const PAGE_CACHE_VERSION = "1";
+/**
+ * Bump when stored pages would no longer be served correctly: the entry format changed, or the
+ * page markup changed so that a stored page would not match the current public/styles.css
+ * ("2": the Broadsheet redesign).
+ */
+export const PAGE_CACHE_VERSION = "2";
 
 export type Representation = "html" | "json";
 

@@ -7,11 +7,17 @@
  * no inline styles; the score bar is an SVG with plain attributes). What to highlight, the card
  * order and staleness come from the pure rules in src/results/rules.ts, measured against the
  * model's `generatedAt`. Styles: the "Results page" section of public/styles.css.
+ *
+ * Layout ("Broadsheet"): a ranked page opens with the repo name and a ranked/total tally, then
+ * "At a glance" figures, one entry per source (name with a footnote number, freshness and
+ * credit on the left, ruled figure lines on the right) and "Sources & licenses" as the
+ * numbered notes those footnotes point to. A page where nothing ranks the repo opens with the
+ * outcome as its headline instead.
  */
 import { githubUrl } from "../github";
 import { escapeHtml } from "../html";
 import { classify } from "../outcome";
-import { layout, SITE_NAME } from "../pages";
+import { layout, renderLookupForm, SITE_NAME } from "../pages";
 import type {
   CardResult,
   Freshness,
@@ -47,9 +53,17 @@ const dateFormat = new Intl.DateTimeFormat(LOCALE, {
 
 const DAY_MS = 86_400_000;
 
+/** Ranks up to this position get the "Top 3" marker. */
+export const TOP_RANK_MARKER_MAX = 3;
+
 /** Anchor id of a source's card. Source ids are URL-safe slugs; escaped anyway. */
 function cardId(sourceId: string): string {
   return `source-${sourceId}`;
+}
+
+/** Anchor id of a source's note under "Sources & licenses". */
+function noteId(sourceId: string): string {
+  return `note-${sourceId}`;
 }
 
 function formatDate(iso: string): string {
@@ -78,24 +92,43 @@ function timeElement(iso: string): string {
 /**
  * Link to an outside page. URLs may come from source data, so only http(s) URLs become links
  * (escaping alone would not stop `javascript:`); anything else renders as plain text.
+ * `suffix` is trusted HTML appended inside the link (e.g. an `aria-hidden` arrow).
  */
-function externalLink(href: string, text: string, className?: string): string {
+function externalLink(href: string, text: string, className?: string, suffix = ""): string {
   const cls = className === undefined ? "" : ` class="${className}"`;
   if (!/^https?:\/\//i.test(href)) return `<span${cls}>${escapeHtml(text)}</span>`;
-  return `<a${cls} href="${escapeHtml(href)}">${escapeHtml(text)}</a>`;
+  return `<a${cls} href="${escapeHtml(href)}">${escapeHtml(text)}${suffix}</a>`;
 }
+
+const ARROW = ` <span aria-hidden="true">&rarr;</span>`;
+const ARROW_OUT = ` <span aria-hidden="true">&#8599;</span>`;
 
 // ---------- Header and summary ----------
 
 export function renderSampleBanner(): string {
-  return `<p class="sample-banner" role="note"><span class="badge badge-sample">Sample data</span> <span>Not real rankings. Every value on this page is made up to preview the design.</span></p>`;
+  return `<p class="sample-banner" role="note"><span class="sample-banner-label">Sample data</span> <span>Not real rankings. Every value on this page is made up to preview the design.</span></p>`;
 }
 
-function renderRepoHead(repo: RepoSummary): string {
+function countBy(results: readonly SourceResult[], status: SourceResult["status"]): number {
+  return results.filter((r) => r.status === status).length;
+}
+
+/** The ranked/total tally beside the repo name. */
+function renderTally(model: ResultsPageModel): string {
+  const total = model.results.length;
+  const ranked = countBy(model.results, "ranked");
+  return `<div class="tally">
+<p class="tally-figure"><span class="tally-ranked">${integer.format(ranked)}</span>/${integer.format(total)}</p>
+<p class="tally-text">${ranked === 1 ? "source ranks" : "sources rank"} it, checked ${timeElement(model.generatedAt)}</p>
+</div>`;
+}
+
+function renderRepoHead(model: ResultsPageModel): string {
+  const repo: RepoSummary = model.repo;
   const fullName = `${repo.owner}/${repo.repo}`;
   const meta: string[] = [];
   if (repo.language !== undefined) {
-    meta.push(`<li><span class="tag">${escapeHtml(repo.language)}</span></li>`);
+    meta.push(`<li class="repo-language">${escapeHtml(repo.language)}</li>`);
   }
   if (repo.stars !== undefined) {
     meta.push(
@@ -106,20 +139,18 @@ function renderRepoHead(repo: RepoSummary): string {
   const topics =
     repo.topics === undefined || repo.topics.length === 0
       ? ""
-      : `\n<ul class="topic-list" role="list" aria-label="Topics">${repo.topics.map((t) => `<li><span class="tag tag-topic">${escapeHtml(t)}</span></li>`).join("")}</ul>`;
+      : `\n<p class="topic-list">Topics: <em>${repo.topics.map((t) => escapeHtml(t)).join(", ")}</em></p>`;
   const description =
-    repo.description === undefined
-      ? ""
-      : `\n<p class="page-lede">${escapeHtml(repo.description)}</p>`;
-  return `<section class="page-head repo-head" aria-labelledby="repo-title">
-<p class="eyebrow">Repository rankings</p>
+    repo.description === undefined ? "" : `\n<p class="deck">${escapeHtml(repo.description)}</p>`;
+  return `<section class="repo-head" aria-labelledby="repo-title">
+<div class="repo-head-main">
+<p class="smallcaps">Repository rankings</p>
+<p class="repo-owner-line" aria-hidden="true">${escapeHtml(repo.owner)} /</p>
 <h1 id="repo-title"><span class="repo-owner">${escapeHtml(repo.owner)}/</span>${escapeHtml(repo.repo)}</h1>${description}
-<ul class="repo-meta" role="list" aria-label="About ${escapeHtml(fullName)}">${meta.join("")}</ul>${topics}
+<ul class="byline" role="list" aria-label="About ${escapeHtml(fullName)}">${meta.join("")}</ul>${topics}
+</div>
+${renderTally(model)}
 </section>`;
-}
-
-function countBy(results: readonly SourceResult[], status: SourceResult["status"]): number {
-  return results.filter((r) => r.status === status).length;
 }
 
 function renderSummaryLine(model: ResultsPageModel): string {
@@ -141,20 +172,40 @@ function renderSummaryLine(model: ResultsPageModel): string {
   return `<p class="summary-line">${parts.join(" &middot; ")} &middot; checked ${timeElement(model.generatedAt)}</p>${note}`;
 }
 
-function renderHighlight(h: Highlight): string {
-  const { value, label } = metricParts(h.metric);
-  return `<li><a class="card card-link highlight" href="#${escapeHtml(cardId(h.sourceId))}"><span class="highlight-value">${value}</span><span class="highlight-label">${label}</span><span class="highlight-source">${escapeHtml(h.sourceName)}</span></a></li>`;
+/** The small-caps kind above a figure: the first rank figure is the page's best rank. */
+function figureKind(metric: Metric, firstRank: boolean): string {
+  switch (metric.kind) {
+    case "rank":
+      return firstRank ? "Best rank" : "Rank";
+    case "percentile":
+      return "Percentile";
+    case "membership":
+      return "Lists";
+    case "score":
+      return "Score";
+    case "count":
+      return "Count";
+  }
+}
+
+function renderHighlights(highlights: readonly Highlight[]): string {
+  const firstRank = highlights.findIndex((h) => h.metric.kind === "rank");
+  const items = highlights.map((h, i) => {
+    const { value, label, extra } = metricParts(h.metric);
+    return `<li><a class="figure" href="#${escapeHtml(cardId(h.sourceId))}"><span class="smallcaps">${figureKind(h.metric, i === firstRank)}</span><span class="figure-value">${value}</span><span class="figure-label">${label}</span>${extra}<span class="figure-source">${escapeHtml(h.sourceName)}</span></a></li>`;
+  });
+  return `\n<ul class="figures" role="list">\n${items.join("\n")}\n</ul>`;
 }
 
 function renderSummary(model: ResultsPageModel): string {
   const highlights = selectHighlights(model.results, model.generatedAt);
-  const tiles =
-    highlights.length === 0
-      ? ""
-      : `\n<ul class="highlights" role="list">\n${highlights.map(renderHighlight).join("\n")}\n</ul>`;
-  return `<section class="summary" aria-labelledby="summary-title">
-<h2 id="summary-title" class="eyebrow">At a glance</h2>
-${renderSummaryLine(model)}${tiles}
+  return `<section class="glance" aria-labelledby="summary-title">
+<div class="glance-head">
+<h2 id="summary-title" class="smallcaps">At a glance</h2>
+<div class="glance-lines">
+${renderSummaryLine(model)}
+</div>
+</div>${highlights.length === 0 ? "" : renderHighlights(highlights)}
 </section>`;
 }
 
@@ -163,10 +214,10 @@ ${renderSummaryLine(model)}${tiles}
 /** Score bar: an SVG sized by attributes, so it needs no inline style under the CSP. */
 function scoreBar(value: number, max: number): string {
   const width = Math.max(0, Math.min(100, (value / max) * 100));
-  return `<svg class="score-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="score-bar-track" width="100" height="4"/><rect class="score-bar-fill" width="${decimal.format(width)}" height="4"/></svg>`;
+  return `<span class="rule-bar"><svg viewBox="0 0 100 3" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="rule-bar-track" width="100" height="3"/><rect class="rule-bar-fill" width="${decimal.format(width)}" height="3"/></svg></span>`;
 }
 
-/** A metric's value and label as HTML (already escaped), shared by cards and highlight tiles. */
+/** A metric's value and label as HTML (already escaped), shared by entries and figures. */
 interface MetricParts {
   readonly value: string;
   readonly label: string;
@@ -216,9 +267,16 @@ function metricParts(metric: Metric): MetricParts {
   }
 }
 
+/** Whether a metric is a position in the top three (it gets the "Top 3" marker). */
+export function isTopRank(metric: Metric): boolean {
+  return metric.kind === "rank" && metric.rank >= 1 && metric.rank <= TOP_RANK_MARKER_MAX;
+}
+
 function renderMetric(metric: Metric): string {
   const { value, label, extra } = metricParts(metric);
-  return `<li class="metric metric-${metric.kind}"><span class="metric-value">${value}</span><span class="metric-label">${label}</span>${extra}</li>`;
+  const top = isTopRank(metric);
+  const marker = top ? ` <span class="top-marker">Top 3</span>` : "";
+  return `<li class="metric metric-${metric.kind}${top ? " metric-top" : ""}"><span class="metric-value">${value}</span><span class="metric-label">${label}${marker}</span>${extra}</li>`;
 }
 
 /** The largest lists and the categories, under the metrics, for membership metrics. */
@@ -229,7 +287,7 @@ function renderMembershipDetails(metrics: readonly Metric[]): string {
       const items =
         m.items.length === 0
           ? ""
-          : `<p class="detail-label">Largest ${escapeHtml(m.noun)}</p>
+          : `<p class="detail-label smallcaps">Largest ${escapeHtml(m.noun)}</p>
 <ul class="list-items" role="list">${m.items
               .map((item) => {
                 const name =
@@ -246,8 +304,8 @@ function renderMembershipDetails(metrics: readonly Metric[]): string {
       const categories =
         m.categories === undefined || m.categories.length === 0
           ? ""
-          : `<p class="detail-label">Listed under</p>
-<ul class="tag-list" role="list">${m.categories.map((c) => `<li><span class="tag">${escapeHtml(c)}</span></li>`).join("")}</ul>`;
+          : `<p class="detail-label smallcaps">Listed under</p>
+<p class="category-list">${m.categories.map((c) => escapeHtml(c)).join(", ")}</p>`;
       return items === "" && categories === ""
         ? ""
         : `\n<div class="membership-details">${items}${categories}</div>`;
@@ -276,7 +334,7 @@ function licenseHtml(source: SourceInfo): string {
   }
 }
 
-/** Per-card footer credit: the attribution (if any) and the license or terms. */
+/** Per-card credit: the attribution (if any) and the license or terms. */
 function renderCredit(source: SourceInfo): string {
   const attribution = attributionText(source);
   const credit = attribution === undefined ? "" : `${escapeHtml(attribution)} &middot; `;
@@ -287,7 +345,7 @@ function creditFact(term: string, value: string): string {
   return `<div><dt>${term}</dt><dd>${value}</dd></div>`;
 }
 
-/** The license (or, for computed data, the terms) row of a "Sources & licenses" entry. */
+/** The license (or, for computed data, the terms) row of a "Sources & licenses" note. */
 function licenseFact(source: SourceInfo): string {
   const license = source.license;
   switch (license.kind) {
@@ -308,7 +366,22 @@ function licenseFact(source: SourceInfo): string {
   }
 }
 
-function renderSourceCredit(result: SourceResult): string {
+/** The sources on the page, in page order, each once: the order of the numbered notes. */
+function uniqueSources(results: readonly SourceResult[]): SourceResult[] {
+  const seen = new Set<string>();
+  const unique: SourceResult[] = [];
+  for (const r of results) {
+    if (seen.has(r.source.id)) continue;
+    seen.add(r.source.id);
+    unique.push(r);
+  }
+  return unique;
+}
+
+/** Note number (1-based) of every source on the page, by source id. */
+type NoteNumbers = ReadonlyMap<string, number>;
+
+function renderSourceNote(result: SourceResult, n: number, hasCard: boolean): string {
   const { source } = result;
   const attribution = attributionText(source);
   // Computed data already credits itself in its terms row.
@@ -318,28 +391,34 @@ function renderSourceCredit(result: SourceResult): string {
       : source.license.kind === "computed"
         ? ""
         : creditFact("Attribution", "None required");
-  return `<li class="source-credit">
-<p class="source-credit-name">${externalLink(source.homepage, source.name)}</p>
-<dl class="source-credit-facts">${creditFact("Provides", escapeHtml(result.measured))}${licenseFact(source)}${credit}</dl>
+  // Back to the entry whose footnote points here (sources without an entry have no footnote).
+  const back = hasCard
+    ? `<a class="note-back" href="#${escapeHtml(cardId(source.id))}"><span aria-hidden="true">&#8617;</span><span class="visually-hidden">Back to the ${escapeHtml(source.name)} entry</span></a>`
+    : "";
+  return `<li class="source-note" id="${escapeHtml(noteId(source.id))}">
+<span class="note-margin"><span class="note-number">${integer.format(n)}</span>${back}</span>
+<div class="note-body">
+<h3 class="note-name">${externalLink(source.homepage, source.name)}</h3>
+<dl class="note-facts">${creditFact("Provides", escapeHtml(result.measured))}${licenseFact(source)}${credit}</dl>
+</div>
 </li>`;
 }
 
-/** "Sources & licenses": every source on the page, in page order, each once. */
-function renderSourcesSection(results: readonly SourceResult[]): string {
-  if (results.length === 0) return "";
-  const seen = new Set<string>();
-  const unique: SourceResult[] = [];
-  for (const r of results) {
-    if (seen.has(r.source.id)) continue;
-    seen.add(r.source.id);
-    unique.push(r);
-  }
-  return `<section class="section sources-section" aria-labelledby="sources-title">
-<h2 id="sources-title" class="section-title">Sources &amp; licenses</h2>
+/** "Sources & licenses": every source on the page, in page order, each once, numbered. */
+function renderSourcesSection(
+  unique: readonly SourceResult[],
+  numbers: NoteNumbers,
+  withCards: ReadonlySet<string>,
+): string {
+  if (unique.length === 0) return "";
+  return `<section class="section sources-section" id="sources-licenses" aria-labelledby="sources-title">
+<div class="section-head">
+<h2 id="sources-title">Sources &amp; licenses</h2>
 <p class="sources-intro">Every source on this page, what it provides and the terms its data comes under.</p>
-<ul class="source-credits" role="list">
-${unique.map(renderSourceCredit).join("\n")}
-</ul>
+</div>
+<ol class="source-notes" role="list">
+${unique.map((r) => renderSourceNote(r, numbers.get(r.source.id) ?? 0, withCards.has(r.source.id))).join("\n")}
+</ol>
 </section>`;
 }
 
@@ -359,38 +438,51 @@ function renderFreshness(
   return `<span class="freshness${stale ? " freshness-stale" : ""}">As of ${timeElement(freshness.asOf)}${age === "" ? "" : ` (${escapeHtml(age)})`}${cadence}</span>`;
 }
 
-const STATUS_BADGES: Readonly<Record<SourceResult["status"], string>> = {
+const STATUS_TAGS: Readonly<Record<SourceResult["status"], string>> = {
   ranked: "",
-  unranked: `<span class="badge badge-muted">Not ranked</span>`,
-  error: `<span class="badge badge-danger">Unavailable</span>`,
-  pending: `<span class="badge badge-soon">Checking</span>`,
+  unranked: `<span class="tag tag-muted">Not ranked</span>`,
+  error: `<span class="tag tag-danger">Unavailable</span>`,
+  pending: `<span class="tag tag-muted">Checking</span>`,
 };
 
-function renderCardHead(result: CardResult, headingId: string, stale: boolean): string {
-  const badge = `${STATUS_BADGES[result.status]}${stale ? `<span class="badge badge-warning">Stale data</span>` : ""}`;
-  return `<header class="result-head">
-<div class="result-title">
-<h3 class="result-source" id="${escapeHtml(headingId)}">${externalLink(result.source.homepage, result.source.name)}</h3>
-<p class="result-measured">${escapeHtml(result.measured)}</p>
-</div>${badge === "" ? "" : `\n<div class="result-badges">${badge}</div>`}
-</header>`;
+/** The footnote after a source's name: its number under "Sources & licenses". */
+function footnote(sourceId: string, n: number | undefined): string {
+  if (n === undefined) return "";
+  return `<a class="fn" href="#${escapeHtml(noteId(sourceId))}"><span class="visually-hidden">Sources &amp; licenses, note </span>${integer.format(n)}</a>`;
+}
+
+/** The left column of an entry: name, footnote, what it measures, state tags and meta lines. */
+function renderEntrySide(
+  result: CardResult,
+  headingId: string,
+  n: number | undefined,
+  meta: string,
+  stale: boolean,
+): string {
+  const tags = `${STATUS_TAGS[result.status]}${stale ? `<span class="tag tag-warning">Stale data</span>` : ""}`;
+  const entry =
+    result.status === "ranked" && result.entryUrl !== undefined
+      ? `\n${externalLink(result.entryUrl, "View on source", "result-entry", ARROW)}`
+      : "";
+  return `<div class="entry-side">
+<h3 class="entry-name"><span id="${escapeHtml(headingId)}">${externalLink(result.source.homepage, result.source.name)}</span>${footnote(result.source.id, n)}</h3>
+<p class="entry-measured">${escapeHtml(result.measured)}</p>${tags === "" ? "" : `\n<p class="entry-tags">${tags}</p>`}
+<p class="entry-meta">${meta}</p>${entry}
+</div>`;
 }
 
 function renderRankedBody(result: RankedResult, now: string, stale: boolean): string {
   const staleNote =
     stale && result.source.cadence !== undefined
-      ? `\n<p class="result-stale-note">${escapeHtml(staleMessage(result.freshness.asOf, result.source.cadence, now))} The position may have changed.</p>`
+      ? `\n<p class="aside result-stale-note">${escapeHtml(staleMessage(result.freshness.asOf, result.source.cadence, now))} The position may have changed.</p>`
       : "";
   const note =
-    result.note === undefined ? "" : `\n<p class="result-note">${escapeHtml(result.note)}</p>`;
-  const entry =
-    result.entryUrl === undefined
+    result.note === undefined
       ? ""
-      : externalLink(result.entryUrl, "View on source", "result-entry");
+      : `\n<p class="aside result-note">${escapeHtml(result.note)}</p>`;
   return `<ul class="metrics" role="list">
 ${result.metrics.map(renderMetric).join("\n")}
-</ul>${renderMembershipDetails(result.metrics)}${staleNote}${note}
-<footer class="result-foot">${renderFreshness(result.freshness, result.source, now, stale)}${renderCredit(result.source)}${entry}</footer>`;
+</ul>${renderMembershipDetails(result.metrics)}${staleNote}${note}`;
 }
 
 function renderCardBody(
@@ -404,31 +496,41 @@ function renderCardBody(
       return renderRankedBody(result, now, stale);
     case "error": {
       const unaffected = otherSources
-        ? "<span>Other sources on this page are unaffected.</span>"
-        : "<span>Try again later.</span>";
+        ? "Other sources on this page are unaffected."
+        : "Try again later.";
       return `<p class="result-message result-message-error">${escapeHtml(result.message)}</p>
-<footer class="result-foot">${unaffected}${renderCredit(result.source)}</footer>`;
+<p class="result-message-aside">${unaffected}</p>`;
     }
     case "pending": {
       const note =
         result.note === undefined
           ? ""
           : `\n<p class="result-message">${escapeHtml(result.note)}</p>`;
-      return `<div class="skeleton" aria-hidden="true"><span class="skeleton-block"></span><span class="skeleton-block"></span><span class="skeleton-block"></span></div>
-<p class="visually-hidden">Still checking this source.</p>${note}
-<footer class="result-foot">${renderCredit(result.source)}</footer>`;
+      return `<div class="skeleton" aria-hidden="true"><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span></div>
+<p class="visually-hidden">Still checking this source.</p>${note}`;
     }
   }
 }
 
-function renderCard(result: CardResult, now: string, otherSources: boolean): string {
+function renderCard(
+  result: CardResult,
+  now: string,
+  otherSources: boolean,
+  numbers: NoteNumbers,
+): string {
   const id = cardId(result.source.id);
   const headingId = `${id}-name`;
   const stale = isStaleResult(result, now);
   const busy = result.status === "pending" ? ` aria-busy="true"` : "";
-  return `<li><article class="card result-card result-${result.status}${stale ? " result-stale" : ""}" id="${escapeHtml(id)}" aria-labelledby="${escapeHtml(headingId)}"${busy}>
-${renderCardHead(result, headingId, stale)}
+  const meta =
+    result.status === "ranked"
+      ? `${renderFreshness(result.freshness, result.source, now, stale)}${renderCredit(result.source)}`
+      : renderCredit(result.source);
+  return `<li><article class="entry result-card result-${result.status}${stale ? " result-stale" : ""}" id="${escapeHtml(id)}" aria-labelledby="${escapeHtml(headingId)}"${busy}>
+${renderEntrySide(result, headingId, numbers.get(result.source.id), meta, stale)}
+<div class="entry-body">
 ${renderCardBody(result, now, stale, otherSources)}
+</div>
 </article></li>`;
 }
 
@@ -451,13 +553,21 @@ function renderCheckedLine(unranked: readonly UnrankedResult[], now: string): st
 function renderNotListed(unranked: readonly UnrankedResult[], now: string): string {
   if (unranked.length === 0) return "";
   const names = unranked.map((r) => externalLink(r.source.homepage, r.source.name)).join(", ");
-  return `<li><article class="card not-listed" aria-labelledby="not-listed-title">
-<p class="not-listed-line"><span class="badge badge-muted">Not ranked</span> <span id="not-listed-title" class="not-listed-label">Not listed in:</span> ${names}</p>${renderCheckedLine(unranked, now)}
+  return `<li><article class="entry not-listed" aria-labelledby="not-listed-title">
+<div class="entry-side">
+<p class="entry-tags">${STATUS_TAGS.unranked}</p>
+</div>
+<div class="entry-body">
+<p class="not-listed-line"><span id="not-listed-title" class="not-listed-label">Not listed in:</span> ${names}</p>${renderCheckedLine(unranked, now)}
+</div>
 </article></li>`;
 }
 
 /** The headline of a page where every source answered and none ranks the repo (decision D1). */
 export const NOT_RANKED_HEADLINE = "Sorry, this repository has not been ranked yet.";
+
+/** The headline as markup: the same words, with the closing "yet" set in the accent italic. */
+const NOT_RANKED_HEADLINE_HTML = "Sorry, this repository has not been ranked <em>yet</em>.";
 
 /** "Rising Repos (checked Dec 26, 2026)", or the bare name when the check time is unknown. */
 function checkedSource(result: UnrankedResult): string {
@@ -465,6 +575,11 @@ function checkedSource(result: UnrankedResult): string {
   return result.freshness === undefined
     ? name
     : `${name} (checked ${timeElement(result.freshness.asOf)})`;
+}
+
+/** The repo name above an outcome headline: "owner / repo". */
+function outcomeRepoLine(model: ResultsPageModel): string {
+  return `<p class="outcome-repo"><span class="repo-owner">${escapeHtml(model.repo.owner)}/</span>${escapeHtml(model.repo.repo)}</p>`;
 }
 
 /**
@@ -480,11 +595,17 @@ function renderNotRanked(model: ResultsPageModel, unranked: readonly UnrankedRes
     model.repo.verified === true
       ? ""
       : `\n<p class="empty-state-unconfirmed">We haven’t confirmed that github.com/${escapeHtml(fullName)} exists; check the spelling if you expected a page.</p>`;
-  return `<div class="card empty-state empty-state-not-ranked">
-<p class="empty-state-title">${NOT_RANKED_HEADLINE}</p>
+  return `<section class="outcome empty-state empty-state-not-ranked" aria-labelledby="outcome-title">
+<div class="outcome-main">
+${outcomeRepoLine(model)}
+<h1 id="outcome-title" class="empty-state-title">${NOT_RANKED_HEADLINE_HTML}</h1>
+<div class="outcome-body">
 <p class="empty-state-checked">We checked ${sources}: ${unranked.map(checkedSource).join(", ")}. Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.</p>${unconfirmed}
-<p class="empty-state-github">${externalLink(githubUrl(model.repo), `View ${fullName} on GitHub`)}</p>
-</div>\n`;
+</div>
+<p class="outcome-actions empty-state-github">${externalLink(githubUrl(model.repo), `View ${fullName} on GitHub`, "btn", ARROW_OUT)}<a class="btn btn-line" href="#q">Look up another</a></p>
+</div>
+<div class="outcome-art" aria-hidden="true"><span class="outcome-art-no">&#8470;<em>&mdash;</em></span><span class="outcome-art-caption">A place on the list,<br>still to be written.</span></div>
+</section>`;
 }
 
 /** Nothing ranks the repo but not every source answered: never say "not ranked" then (B″). */
@@ -499,35 +620,51 @@ function renderUnavailable(model: ResultsPageModel, ordered: OrderedResults): st
         : total === 1
           ? "The only source could not be checked right now, so this says nothing about the repository yet."
           : "None of the sources could be checked right now, so this says nothing about the repository yet.";
-  return `<div class="card empty-state empty-state-unavailable">
-<p class="empty-state-title">${escapeHtml(fullName)} couldn’t be checked right now.</p>
+  return `<section class="outcome empty-state empty-state-unavailable" aria-labelledby="outcome-title">
+<div class="outcome-main">
+${outcomeRepoLine(model)}
+<h1 id="outcome-title" class="empty-state-title">${escapeHtml(fullName)} couldn’t be checked right now.</h1>
+<div class="outcome-body">
 <p>${text}</p>
-</div>\n`;
+</div>
+<p class="outcome-actions">${externalLink(githubUrl(model.repo), `View ${fullName} on GitHub`, "btn", ARROW_OUT)}<a class="btn btn-line" href="#q">Look up another</a></p>
+</div>
+</section>`;
 }
 
-function renderResults(model: ResultsPageModel, ordered: OrderedResults): string {
+/**
+ * The entries, one per source with a card, then the not-listed line. On a page without a
+ * ranking there is no "At a glance": its summary lines (`summary`) head this section instead.
+ */
+function renderResults(
+  model: ResultsPageModel,
+  ordered: OrderedResults,
+  numbers: NoteNumbers,
+  summary?: string,
+): string {
   const now = model.generatedAt;
   const anyRanked = ordered.ranked.length + ordered.stale.length > 0;
   const total = model.results.length;
-  const { outcome } = classify(model.results);
-  const empty =
-    outcome === "ranked"
-      ? ""
-      : outcome === "unavailable"
-        ? renderUnavailable(model, ordered)
-        : renderNotRanked(model, ordered.unranked);
   const cards = [...ordered.ranked, ...ordered.stale, ...ordered.other].map((r) =>
-    renderCard(r, now, total > 1),
+    renderCard(r, now, total > 1, numbers),
   );
   const notListed = renderNotListed(ordered.unranked, now);
   if (notListed !== "") cards.push(notListed);
+  if (cards.length === 0 && summary === undefined) return "";
+  const footnotes =
+    ordered.ranked.length + ordered.stale.length + ordered.other.length > 0
+      ? `\n<p>${anyRanked ? "Best position first. " : ""}The number after each source points to its note under Sources &amp; licenses.</p>`
+      : "";
+  const intro =
+    summary === undefined
+      ? footnotes
+      : `\n<div class="section-intro">\n${summary}${footnotes}\n</div>`;
   const list =
-    cards.length === 0 ? "" : `<ol class="result-list" role="list">\n${cards.join("\n")}\n</ol>`;
+    cards.length === 0 ? "" : `\n<ol class="entries" role="list">\n${cards.join("\n")}\n</ol>`;
   return `<section class="section results-section" aria-labelledby="results-title">
 <div class="section-head">
-<h2 id="results-title" class="section-title">${anyRanked ? "Rankings by source" : "Sources checked"}</h2>
-</div>
-${empty}${list}
+<h2 id="results-title">${anyRanked ? "Rankings by source" : "Sources checked"}</h2>${intro}
+</div>${list}
 </section>`;
 }
 
@@ -547,7 +684,26 @@ export function renderResultsPage(
   const fullName = `${model.repo.owner}/${model.repo.repo}`;
   const banner = model.sample ? `${renderSampleBanner()}\n` : "";
   const ordered = orderResults(model.results, model.generatedAt);
-  const pageOrder = [...ordered.ranked, ...ordered.stale, ...ordered.other, ...ordered.unranked];
+  const unique = uniqueSources([
+    ...ordered.ranked,
+    ...ordered.stale,
+    ...ordered.other,
+    ...ordered.unranked,
+  ]);
+  const numbers: NoteNumbers = new Map(unique.map((r, i) => [r.source.id, i + 1]));
+  const withCards = new Set(
+    [...ordered.ranked, ...ordered.stale, ...ordered.other].map((r) => r.source.id),
+  );
+  const { outcome } = classify(model.results);
+  const head =
+    outcome === "ranked"
+      ? renderRepoHead(model)
+      : outcome === "unavailable"
+        ? renderUnavailable(model, ordered)
+        : renderNotRanked(model, ordered.unranked);
+  // Pages without a ranking end with a way to look up another repository (#q).
+  const lookup =
+    outcome === "ranked" ? "" : `\n${renderLookupForm({ label: "Try another repository" })}`;
   return layout(
     {
       title: `${model.sample ? "Sample · " : ""}${fullName} · ${SITE_NAME}`,
@@ -555,9 +711,12 @@ export function renderResultsPage(
       noindex: model.sample || noindex,
       ...(canonicalUrl === undefined || model.sample ? {} : { canonicalUrl }),
     },
-    `${banner}${renderRepoHead(model.repo)}
-${renderSummary(model)}
-${renderResults(model, ordered)}
-${renderSourcesSection(pageOrder)}`,
+    `${banner}${head}
+${
+  outcome === "ranked"
+    ? `${renderSummary(model)}\n${renderResults(model, ordered, numbers)}`
+    : renderResults(model, ordered, numbers, renderSummaryLine(model))
+}${lookup}
+${renderSourcesSection(unique, numbers, withCards)}`,
   );
 }

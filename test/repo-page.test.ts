@@ -29,7 +29,7 @@ function page(path: string, deps: Partial<Dependencies>, init?: RequestInit): Pr
 function expectSafeHtml(body: string): void {
   expect(body).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/i);
   expect(body).not.toContain("Sample data");
-  expect(body).toContain('<span class="badge badge-soon">Preview</span>');
+  expect(body).toContain('<span class="tag tag-preview">Preview</span>');
   expect(body).toContain("More ranking sources are coming soon.");
   expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
 }
@@ -54,14 +54,14 @@ describe("repo page with Rising Repos", () => {
     expect(body).toContain("Ranked in <strong>1</strong> of 1 source");
     // At a glance: the best rank only (one tile per source).
     expect(body).toMatch(
-      /class="card card-link highlight" href="#source-risingrepos"><span class="highlight-value"><span class="metric-hash">#<\/span>52<\/span><span class="highlight-label">Best daily board · Oct 4, 2026<\/span>/,
+      /<a class="figure" href="#source-risingrepos"><span class="smallcaps">Best rank<\/span><span class="figure-value"><span class="metric-hash">#<\/span>52<\/span><span class="figure-label">Best daily board · Oct 4, 2026<\/span>/,
     );
     expect(body).toContain('id="source-risingrepos"');
     expect(body).toContain('<span class="metric-hash">#</span>205');
     expect(body).toContain("Latest board · Oct 29, 2026");
     expect(body).toContain("days on a board");
     expect(body).toContain(
-      '<a class="result-entry" href="https://risingrepos.com/api/go/datalab-to/lift">View on source</a>',
+      '<a class="result-entry" href="https://risingrepos.com/api/go/datalab-to/lift">View on source <span aria-hidden="true">&rarr;</span></a>',
     );
     expect(body).toContain("Data from Rising Repos &middot; License not stated");
     expect(body).toContain("updated daily");
@@ -81,7 +81,7 @@ describe("repo page with Rising Repos", () => {
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
     expect(body).toContain('<meta name="robots" content="noindex">');
     expect(body).toContain(
-      '<p class="empty-state-title">Sorry, this repository has not been ranked yet.</p>',
+      '<h1 id="outcome-title" class="empty-state-title">Sorry, this repository has not been ranked <em>yet</em>.</h1>',
     );
     expect(body).toContain(
       'We checked 1 ranking source: Rising Repos (checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>).',
@@ -90,13 +90,13 @@ describe("repo page with Rising Repos", () => {
       "We haven’t confirmed that github.com/octocat/hello-world exists; check the spelling if you expected a page.",
     );
     expect(body).toContain(
-      '<a href="https://github.com/octocat/hello-world">View octocat/hello-world on GitHub</a>',
+      '<a class="btn" href="https://github.com/octocat/hello-world">View octocat/hello-world on GitHub <span aria-hidden="true">&#8599;</span></a>',
     );
     expect(body).toMatch(
       /Not listed in:<\/span> <a href="https:\/\/risingrepos.com\/">Rising Repos<\/a>/,
     );
     expect(body).toContain('Checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>');
-    expect(body).not.toContain('class="highlights"');
+    expect(body).not.toContain('class="figures"');
   });
 
   it("keeps the casing the visitor typed in the header and links the listed spelling", async () => {
@@ -136,7 +136,7 @@ describe("repo page with Rising Repos", () => {
     expectSecurityHeaders(res);
     const body = await res.text();
     expectSafeHtml(body);
-    expect(body).toContain('<span class="badge badge-danger">Unavailable</span>');
+    expect(body).toContain('<span class="tag tag-danger">Unavailable</span>');
     expect(body).toContain(`<p class="result-message result-message-error">${message}</p>`);
     expect(body).toContain("pallets/flask couldn’t be checked right now.");
     expect(body).toContain("1 unavailable");

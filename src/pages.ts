@@ -3,19 +3,72 @@
  * an open decision (see docs/architecture.md). Every interpolated value must
  * go through `escapeHtml`.
  *
- * Styling lives in public/styles.css. Pages share `layout()` (header, footer)
- * and a small set of classes (`card`, `badge`, `eyebrow`, ...) that the repo
- * results page (src/results/render.ts) reuses.
+ * Look: "Broadsheet" (editorial: Fraunces headlines, IBM Plex Sans text, IBM Plex Mono for
+ * paths, one vermilion accent, light and dark). Styling lives in public/styles.css, fonts are
+ * self-hosted WOFF2 files at the top level of public/. Pages share `layout()` (masthead,
+ * footer) and a small set of classes (`wrap`, `section`, `section-head`, `smallcaps`, `btn`,
+ * `tag`, ...) that the repo results page (src/results/render.ts) reuses.
  */
 import type { RepoRef } from "./github";
 import { escapeHtml } from "./html";
+import { rankingSources } from "./rankings/registry";
 import { LOOKUP_PARAM, LOOKUP_PATH } from "./router";
 
 export const SITE_NAME = "Git Ranking";
 const TAGLINE = "See where any GitHub repository ranks across the web.";
 
-/** Original mark: three rising bars. Decorative; the wordmark carries the name. */
-const LOGO_SVG = `<svg class="brand-mark" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false"><rect x="1" y="1" width="22" height="22" rx="6" class="brand-mark-bg"/><rect x="6" y="13" width="3" height="5" rx="1" class="brand-mark-bar"/><rect x="10.5" y="9.5" width="3" height="8.5" rx="1" class="brand-mark-bar"/><rect x="15" y="6" width="3" height="12" rx="1" class="brand-mark-bar"/></svg>`;
+/**
+ * Version of public/styles.css, sent as `?v=` on the stylesheet link. Static assets are
+ * matched by path only (the query is ignored), so the file needs no rename; bump this whenever
+ * the markup needs a new stylesheet, so no cache can pair new markup with an old copy.
+ */
+export const STYLES_VERSION = "broadsheet-1";
+
+/** The stylesheet URL every page links. */
+export const STYLESHEET_HREF = `/styles.css?v=${STYLES_VERSION}`;
+
+/**
+ * Fonts preloaded on every page: the two files almost every page paints first (Fraunces
+ * upright for headlines, IBM Plex Sans for text). The rest load on demand through @font-face.
+ * Paths must match the `url()`s in public/styles.css exactly, or the preload is wasted.
+ */
+export const PRELOADED_FONTS: readonly string[] = [
+  "/fraunces-latin-var.woff2",
+  "/ibm-plex-sans-latin-var.woff2",
+];
+
+/** Anchors on the homepage the masthead links to (they work from every page). */
+export const HOW_IT_WORKS_HREF = "/#how";
+export const SOURCES_HREF = "/#sources";
+
+/** The masthead's live-source indicator, e.g. "1 source live" (`short`: "1 live"). */
+export function liveSourcesLabel(count: number): { readonly long: string; readonly short: string } {
+  return {
+    long: `${String(count)} ${count === 1 ? "source" : "sources"} live`,
+    short: `${String(count)} live`,
+  };
+}
+
+/** The brand mark: a vermilion square with a numero sign. Decorative; the wordmark names it. */
+const MARK_SVG = `<svg class="brand-mark" viewBox="0 0 30 30" width="30" height="30" aria-hidden="true" focusable="false"><rect class="brand-mark-box" width="30" height="30"/><text class="brand-mark-num" x="15" y="22" text-anchor="middle">&#8470;</text></svg>`;
+
+function brand(): string {
+  return `<a class="brand" href="/">${MARK_SVG}<span class="brand-name">${SITE_NAME}</span></a>`;
+}
+
+function renderMasthead(): string {
+  const live = liveSourcesLabel(rankingSources.length);
+  return `<header class="masthead">
+<div class="wrap masthead-inner">
+${brand()}<span class="tag tag-preview">Preview</span>
+<nav class="nav" aria-label="Site">
+<a href="${HOW_IT_WORKS_HREF}">How it works</a>
+<a href="${SOURCES_HREF}">Sources</a>
+<a class="nav-live" href="${SOURCES_HREF}"><span class="live-long">${escapeHtml(live.long)}</span><span class="live-short">${escapeHtml(live.short)}</span></a>
+</nav>
+</div>
+</header>`;
+}
 
 export interface LayoutOptions {
   readonly title: string;
@@ -26,7 +79,7 @@ export interface LayoutOptions {
   readonly canonicalUrl?: string;
 }
 
-/** Shared page shell: head, header, `<main>` around `body` (trusted HTML), footer. */
+/** Shared page shell: head, masthead, `<main>` around `body` (trusted HTML), footer. */
 export function layout(
   { title, description = TAGLINE, noindex = false, canonicalUrl }: LayoutOptions,
   body: string,
@@ -34,6 +87,9 @@ export function layout(
   const robots = noindex ? `\n<meta name="robots" content="noindex">` : "";
   const canonical =
     canonicalUrl === undefined ? "" : `\n<link rel="canonical" href="${escapeHtml(canonicalUrl)}">`;
+  const preloads = PRELOADED_FONTS.map(
+    (href) => `\n<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`,
+  ).join("");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -42,24 +98,22 @@ export function layout(
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="color-scheme" content="light dark">${robots}
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7fb">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0f14">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/styles.css">${canonical}
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf8f4">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131211">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">${preloads}
+<link rel="stylesheet" href="${STYLESHEET_HREF}">${canonical}
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header">
-<div class="container site-header-inner">
-<a class="brand" href="/">${LOGO_SVG}<span class="brand-name">${SITE_NAME}</span></a>
-<span class="badge badge-soon">Preview</span>
-</div>
-</header>
-<main id="main" class="container" tabindex="-1">
+${renderMasthead()}
+<main id="main" tabindex="-1">
+<div class="wrap">
 ${body}
+</div>
 </main>
 <footer class="site-footer">
-<div class="container site-footer-inner">
+<div class="wrap site-footer-inner">
+<div>${brand()}</div>
 <p class="footer-about"><strong>About ${SITE_NAME}.</strong> An independent project that will gather where a GitHub repository appears on public ranking sites and lists, and credit each one. More ranking sources are coming soon.</p>
 <p class="footer-legal">Not affiliated with or endorsed by GitHub. Rankings belong to the sites that publish them.</p>
 </div>
@@ -73,44 +127,55 @@ ${body}
 function highlightIn(host: string, word: string, className: string): string {
   const at = host.indexOf(word);
   if (at === -1) return escapeHtml(host);
-  return `${escapeHtml(host.slice(0, at))}<mark class="${className}">${escapeHtml(word)}</mark>${escapeHtml(host.slice(at + word.length))}`;
+  return `${escapeHtml(host.slice(0, at))}<span class="${className}">${escapeHtml(word)}</span>${escapeHtml(host.slice(at + word.length))}`;
 }
 
-function renderUrlSwap(host: string): string {
-  return `<figure class="url-swap card">
-<figcaption class="url-swap-caption">On any repository page, swap <strong>hub</strong> for <strong>ranking</strong>:</figcaption>
-<div class="url-swap-rows">
-<p class="address"><span class="address-label">From</span><code class="address-url">git<mark class="swap-out">hub</mark>.com/owner/repo</code></p>
-<span class="url-swap-arrow" aria-hidden="true">&darr;</span>
-<p class="address address-to"><span class="address-label">To</span><code class="address-url">${highlightIn(host, "ranking", "swap-in")}/owner/repo</code></p>
-</div>
-</figure>`;
+/**
+ * The URL trick as a proofreader's correction: "hub" struck through in github.com, "ranking"
+ * written above it with a caret, and the result underneath. The drawn line is decorative
+ * (`aria-hidden`); the group's label says the same in words.
+ */
+function renderProof(host: string): string {
+  return `<div class="proof" role="group" aria-label="Change github.com/owner/repo to ${escapeHtml(host)}/owner/repo">
+<p class="proof-label smallcaps">One edit to any repository address</p>
+<p class="proof-line" aria-hidden="true">git<del>hub</del><ins>ranking</ins><svg class="caret" viewBox="0 0 14 10" aria-hidden="true" focusable="false"><path d="M1 9 7 1l6 8"/></svg>.com/owner/repo</p>
+<p class="proof-result">reads as <b>${highlightIn(host, "ranking", "swap-in")}/owner/repo</b></p>
+</div>`;
 }
 
-interface LookupFormState {
+export interface LookupFormState {
   /** What the visitor submitted, echoed back into the input. */
   readonly query?: string;
   /** Inline error shown under the input. Plain text; escaped here. */
   readonly error?: string;
+  /** The form's visible label (a serif heading-sized label on the left). */
+  readonly label?: string;
 }
 
 /** Longest submitted value echoed back, so a huge query cannot bloat the page. */
 const MAX_ECHO_LENGTH = 500;
 
-function renderLookupForm({ query = "", error }: LookupFormState = {}): string {
+/** The GET lookup form (works without JavaScript). Its input is `#q`. */
+export function renderLookupForm({
+  query = "",
+  error,
+  label = "Look up a repository",
+}: LookupFormState = {}): string {
   const describedBy = error === undefined ? "q-hint" : "q-error q-hint";
   const invalid = error === undefined ? "" : ` aria-invalid="true" autofocus`;
   const errorHtml =
     error === undefined
       ? ""
       : `\n<p id="q-error" class="field-error" role="alert">${escapeHtml(error)}</p>`;
-  return `<form class="lookup card" action="${LOOKUP_PATH}" method="get" role="search" aria-label="Look up a repository">
-<label class="field-label" for="q">GitHub repository link</label>
+  return `<form class="lookup${error === undefined ? "" : " lookup-invalid"}" action="${LOOKUP_PATH}" method="get" role="search" aria-label="Look up a repository">
+<label class="lookup-label" for="q">${escapeHtml(label)}</label>
+<div class="lookup-field">
 <div class="lookup-row">
-<input class="field-input" id="q" name="${LOOKUP_PARAM}" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required placeholder="https://github.com/owner/repo" value="${escapeHtml(query.slice(0, MAX_ECHO_LENGTH))}" aria-describedby="${describedBy}"${invalid}>
-<button class="button" type="submit">Show rankings</button>
+<input class="lookup-input" id="q" name="${LOOKUP_PARAM}" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required placeholder="https://github.com/owner/repo" value="${escapeHtml(query.slice(0, MAX_ECHO_LENGTH))}" aria-describedby="${describedBy}"${invalid}>
+<button class="btn" type="submit">Show rankings <span aria-hidden="true">&rarr;</span></button>
 </div>${errorHtml}
-<p id="q-hint" class="field-hint">Paste a link like <code>https://github.com/owner/repo</code>, or type <code>owner/repo</code>.</p>
+<p id="q-hint" class="hint">Paste a link like <code>https://github.com/owner/repo</code>, or type <code>owner/repo</code>.</p>
+</div>
 </form>`;
 }
 
@@ -128,43 +193,56 @@ const EXAMPLE_REPOS: readonly ExampleRepo[] = [
   { owner: "microsoft", repo: "vscode", language: "TypeScript" },
 ];
 
-function renderExamples(): string {
+/** The examples as a two-column index with dotted leaders. */
+function renderExamples(title: string): string {
   const items = EXAMPLE_REPOS.map((ex) => {
     const path = `/${ex.owner}/${ex.repo}`;
-    return `<li><a class="card card-link example" href="${escapeHtml(path)}"><span class="example-name"><span class="example-owner">${escapeHtml(ex.owner)}/</span>${escapeHtml(ex.repo)}</span><span class="tag">${escapeHtml(ex.language)}</span></a></li>`;
+    return `<li><a href="${escapeHtml(path)}"><span class="index-name"><span class="index-owner">${escapeHtml(ex.owner)}/</span>${escapeHtml(ex.repo)}</span><span class="index-lang">${escapeHtml(ex.language)}</span></a></li>`;
   }).join("\n");
   return `<section class="section" aria-labelledby="examples-title">
-<h2 id="examples-title" class="section-title">Try an example</h2>
-<ul class="example-grid" role="list">
+<div class="section-head">
+<h2 id="examples-title">${escapeHtml(title)}</h2>
+<p>Six well-known repositories, one per language.</p>
+</div>
+<div class="section-body">
+<ul class="index" role="list">
 ${items}
 </ul>
+</div>
 </section>`;
 }
 
 function renderHowItWorks(): string {
-  return `<section class="section" aria-labelledby="how-title">
+  return `<section class="section" id="how" aria-labelledby="how-title">
 <div class="section-head">
-<h2 id="how-title" class="section-title">How it works</h2>
-<span class="badge badge-soon">More sources coming soon</span>
+<h2 id="how-title">How it works</h2>
+<p>Three steps, and a credit line for every number.</p>
 </div>
+<div class="section-body">
+<div>
 <ol class="steps" role="list">
-<li class="card step">
-<span class="step-number" aria-hidden="true">1</span>
-<h3 class="step-title">Swap the address</h3>
+<li class="step">
+<span class="step-n" aria-hidden="true">1.</span>
+<h3>Swap the address</h3>
 <p>Change <strong>hub</strong> to <strong>ranking</strong> in a GitHub repository URL, or paste the link above.</p>
 </li>
-<li class="card step">
-<span class="step-number" aria-hidden="true">2</span>
-<h3 class="step-title">We check ranking sites</h3>
+<li class="step">
+<span class="step-n" aria-hidden="true">2.</span>
+<h3>We check ranking sites</h3>
 <p>Git Ranking will look the repository up on external sites and lists that rank GitHub projects.</p>
 </li>
-<li class="card step">
-<span class="step-number" aria-hidden="true">3</span>
-<h3 class="step-title">See each rank, credited</h3>
+<li class="step">
+<span class="step-n" aria-hidden="true">3.</span>
+<h3>See each rank, credited</h3>
 <p>Every position will name and link the site that published it, so you can check the source.</p>
 </li>
 </ol>
-<p class="notice">One ranking site is connected so far: Rising Repos, which tracks repositories gaining stars faster than their own pace predicts. More sources are coming.</p>
+<div class="dispatch" id="sources">
+<h3 class="smallcaps">Sources</h3>
+<p>One ranking site is connected so far: <a href="https://risingrepos.com/">Rising Repos</a>, which tracks repositories gaining stars faster than their own pace predicts. More sources are coming.</p>
+</div>
+</div>
+</div>
 </section>`;
 }
 
@@ -173,12 +251,13 @@ export function renderHome(publicOrigin: string, form: LookupFormState = {}): st
   return layout(
     { title: form.error === undefined ? SITE_NAME : `Check the link · ${SITE_NAME}` },
     `<section class="hero" aria-labelledby="hero-title">
-<h1 id="hero-title" class="hero-title">${SITE_NAME}</h1>
-<p class="hero-lede">${escapeHtml(TAGLINE)}</p>
-${renderUrlSwap(host)}
+<p class="hero-kicker smallcaps">Rankings for any GitHub repository, credited</p>
+<h1 id="hero-title">Where a repository <em>stands</em>, across the web.</h1>
+<p class="hero-deck">${escapeHtml(TAGLINE)}</p>
+${renderProof(host)}
 </section>
 ${renderLookupForm(form)}
-${renderExamples()}
+${renderExamples("Try an example")}
 ${renderHowItWorks()}`,
   );
 }
@@ -194,11 +273,15 @@ export function lookupErrorMessage(query: string): string {
 export function renderNotFound(): string {
   return layout(
     { title: `Not found · ${SITE_NAME}`, noindex: true },
-    `<section class="page-head">
-<p class="eyebrow">404</p>
-<h1>Not found</h1>
-<p class="page-lede">Expected a path like <code>/&lt;owner&gt;/&lt;repo&gt;</code>. <a href="/">Back to ${SITE_NAME}</a></p>
+    `<section class="nf" aria-labelledby="nf-title">
+<p class="nf-code" aria-hidden="true">404</p>
+<div class="nf-text">
+<p class="smallcaps">Error 404</p>
+<h1 id="nf-title">Not found</h1>
+<p class="nf-lede">Expected a path like <code>/&lt;owner&gt;/&lt;repo&gt;</code>. <a href="/">Back to ${SITE_NAME}</a></p>
+</div>
 </section>
-${renderLookupForm()}`,
+${renderLookupForm()}
+${renderExamples("Or try an example")}`,
   );
 }

@@ -103,7 +103,7 @@ describe("preview routes", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       const body = await res.text();
-      expect(body).toContain("<h1>Design previews</h1>");
+      expect(body).toContain('<h1 id="preview-title">Design previews</h1>');
       expect(body).toContain("Sample data");
       expect(body).toContain('<meta name="robots" content="noindex">');
       for (const v of PREVIEW_VARIANTS) {
@@ -124,7 +124,7 @@ describe("preview routes", () => {
     it("404s an unknown variant", async () => {
       const res = await get("/__preview/results/no-such-variant", on);
       expect(res.status).toBe(404);
-      expect(await res.text()).toContain("<h1>Not found</h1>");
+      expect(await res.text()).toContain('<h1 id="nf-title">Not found</h1>');
     });
 
     it("leaves the real repo page unchanged", async () => {

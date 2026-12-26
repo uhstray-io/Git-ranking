@@ -12,7 +12,7 @@ import { pageCacheKey } from "../src/page-cache";
 import { SourceUnavailableError } from "../src/rankings/errors";
 import { PAGE_DEADLINE_MS } from "../src/rankings/registry";
 import type { RankingLookup, RankingSource } from "../src/rankings/types";
-import { brokenCache, fixedClock, MemoryCache, noFetch } from "./support";
+import { brokenCache, fixedClock, MemoryCache, noFetch, pageText } from "./support";
 
 const ORIGIN = "https://example.test";
 const NOW = "2026-12-26T04:00:00.000Z";
@@ -84,7 +84,7 @@ describe("repo page outcomes", () => {
       `<link rel="canonical" href="${new URL("/pallets/flask", env.PUBLIC_ORIGIN).href}">`,
     );
     expect(body).toContain('<span class="repo-owner">PALLETS/</span>Flask</h1>');
-    expect(body).not.toContain(SORRY);
+    expect(pageText(body)).not.toContain(SORRY);
     expect(cache.cacheControl(htmlKey("PALLETS", "Flask"))).toBe("max-age=1800");
   });
 
@@ -122,7 +122,10 @@ describe("repo page outcomes", () => {
     const body = await res.text();
     expect(body).toContain(NOINDEX_META);
     expect(body).not.toContain('rel="canonical"');
-    expect(body).toContain(`<p class="empty-state-title">${SORRY}</p>`);
+    expect(body).toContain(
+      '<h1 id="outcome-title" class="empty-state-title">Sorry, this repository has not been ranked <em>yet</em>.</h1>',
+    );
+    expect(pageText(body)).toContain(SORRY);
     expect(body).toContain(
       'We checked 1 ranking source: Source b (checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>).',
     );
@@ -130,7 +133,7 @@ describe("repo page outcomes", () => {
       "We haven’t confirmed that github.com/octocat/hello-world exists; check the spelling if you expected a page.",
     );
     expect(body).toContain(
-      '<a href="https://github.com/octocat/hello-world">View octocat/hello-world on GitHub</a>',
+      '<a class="btn" href="https://github.com/octocat/hello-world">View octocat/hello-world on GitHub <span aria-hidden="true">&#8599;</span></a>',
     );
     expect(body).toContain("Not listed in:");
     expect(cache.cacheControl(htmlKey("octocat", "hello-world"))).toBe("max-age=3600");
@@ -144,7 +147,7 @@ describe("repo page outcomes", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.text();
     expect(body).toContain(NOINDEX_META);
-    expect(body).not.toContain(SORRY);
+    expect(pageText(body)).not.toContain(SORRY);
     expect(body).toContain("octocat/hello-world couldn’t be checked right now.");
     expect(cache.cacheControl(htmlKey("octocat", "hello-world"))).toBe("max-age=60");
   });
@@ -164,7 +167,7 @@ describe("repo page outcomes", () => {
       expect(res.headers.get("x-robots-tag")).toBe("noindex");
       expect(res.headers.get("cache-control")).toBe("public, max-age=60");
       const body = await res.text();
-      expect(body).toContain("<h1>Not found</h1>");
+      expect(body).toContain('<h1 id="nf-title">Not found</h1>');
       expect(body).toContain(NOINDEX_META);
       expect(spy.calls).toEqual([]);
     },
@@ -349,7 +352,7 @@ describe("page deadline", () => {
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain("Source h did not answer in time.");
-    expect(body).toContain('<span class="badge badge-danger">Unavailable</span>');
+    expect(body).toContain('<span class="tag tag-danger">Unavailable</span>');
     expect(body).toContain('rel="canonical"');
     // A page with a missing source is kept only briefly.
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -371,7 +374,7 @@ describe("page deadline", () => {
     const body = await res.text();
     expect(body).toContain("Source h did not answer in time.");
     expect(body).toContain("octocat/hello-world couldn’t be checked right now.");
-    expect(body).not.toContain(SORRY);
+    expect(pageText(body)).not.toContain(SORRY);
   });
 
   it("stops the timer once every source has answered", async () => {

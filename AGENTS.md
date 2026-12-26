@@ -52,8 +52,9 @@ src/
   preview/              Dev-only design previews (PREVIEW_ROUTES="true" only)
     fixtures.ts         SAMPLE results-page models; previews and tests only
     pages.ts            /__preview index and /__preview/results/<variant>
-public/                 Static files, served through the ASSETS binding when no route matches
-                        (styles.css holds the design tokens and shared components)
+public/                 Static files, served through the ASSETS binding when no route matches:
+                        styles.css (the "Broadsheet" theme: tokens, light/dark, components),
+                        self-hosted WOFF2 fonts and their OFL-*.txt licenses, favicon.svg
 test/                   Vitest tests (run inside workerd); own tsconfig.json
   support.ts            Test doubles: MemoryCache, stub fetches, fixed clock, RECORDINGS
   fixtures/risingrepos/ Recorded live Rising Repos answers (verbatim) used by the tests
@@ -106,9 +107,17 @@ account, and must not read, set or print the deploy secrets.
   dependencies (see `RankingLookupContext.fetch`).
 - Every value interpolated into HTML goes through `escapeHtml`.
 - Every response passes through `withSecurityHeaders` (`src/security.ts`). The
-  Content-Security-Policy allows only same-origin styles and images: no `<script>`, inline
-  `<style>`, `style="..."` attributes or `on*=` handlers in pages, and no third-party
-  resources. Relaxing the policy is a decision for the user.
+  Content-Security-Policy allows only same-origin styles, fonts and images: no `<script>`,
+  inline `<style>`, `style="..."` attributes or `on*=` handlers in pages, and no third-party
+  resources (fonts are self-hosted WOFF2 files in `public/`, never a font CDN). Relaxing the
+  policy is a decision for the user.
+- Look: the "Broadsheet" theme (Fraunces, IBM Plex Sans, IBM Plex Mono; one accent; light and
+  dark via `prefers-color-scheme`). All CSS lives in `public/styles.css`, with colors as custom
+  properties in `:root` (dark overrides in one media query); decorative SVG is inline markup
+  with classes. When a markup change needs a new stylesheet, bump `STYLES_VERSION`
+  (`src/pages.ts`, sent as `/styles.css?v=...`) and `PAGE_CACHE_VERSION`. A new font file
+  needs its source URL, version and license recorded in the `@font-face` comment, its OFL text
+  in `public/`, and the user's OK (it adds page weight).
 - Do not hardcode the domain in code. Read `env.PUBLIC_ORIGIN` (set in `wrangler.jsonc`).
 - Repo pages (`src/outcome.ts`): every outcome sets its status, browser `Cache-Control`, edge
   TTL and robots directive from `policyFor`; not-ranked, unavailable, 404 and all JSON responses
@@ -117,7 +126,8 @@ account, and must not read, set or print the deploy secrets.
   page cache key never includes the request's query string; bump `PAGE_CACHE_VERSION`
   (`src/page-cache.ts`) when stored pages could no longer be served correctly. Never disallow
   repo paths in `robots.txt` (crawlers would miss their `noindex`).
-- Static assets go at the top level of `public/` with a file extension (`/styles.css`). The
+- Static assets go at the top level of `public/` with a file extension (`/styles.css`,
+  `/fraunces-latin-var.woff2`). The
   Worker runs first for every request (`assets.run_worker_first`) and serves a file only when no
   route matched. GitHub owner names cannot contain `.`, so those paths never collide with
   `/<owner>/<repo>`. Do not add asset sub-directories: `/assets/x` matches the repo route, so

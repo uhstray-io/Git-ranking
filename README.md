@@ -156,3 +156,10 @@ policy.
 ## License
 
 See [LICENSE](LICENSE).
+
+The site self-hosts three typefaces, each under the SIL Open Font License 1.1: Fraunces
+([public/OFL-Fraunces.txt](public/OFL-Fraunces.txt)), IBM Plex Sans
+([public/OFL-IBMPlexSans.txt](public/OFL-IBMPlexSans.txt)) and IBM Plex Mono
+([public/OFL-IBMPlexMono.txt](public/OFL-IBMPlexMono.txt)). The WOFF2 files in `public/` are the
+Latin subsets served by Google Fonts; their source URLs and versions are listed at the top of
+[public/styles.css](public/styles.css).

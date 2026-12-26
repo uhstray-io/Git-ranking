@@ -82,22 +82,34 @@ the security headers cover asset paths too: matching files alone looks only at t
 the hostname
 ([docs](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)).
 Routes win; a file is served through the `ASSETS` binding only when no route matched. Keep
-assets at the top level of `public/` with a file extension (`/styles.css`, `/favicon.svg`).
+assets at the top level of `public/` with a file extension (`/styles.css`, `/favicon.svg`,
+`/fraunces-latin-var.woff2`).
 Owner names cannot contain `.`, so those paths never collide with `/<owner>/<repo>`. Never add
 asset sub-directories such as `/assets/...`: the repo route would take those paths.
 
 Trade-off: static files are free and unlimited when served without the Worker; with
 `run_worker_first` each one is a Worker request and counts toward Workers request limits
 ([docs](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)). There
-are three small files, cached by browsers, so this is accepted.
+are a handful of small files (the stylesheet, five font files, the favicon, the OFL texts),
+cached by browsers, so this is accepted.
+
+Assets are served with `Cache-Control: public, max-age=0, must-revalidate` and an `ETag`
+(Workers Static Assets' default, checked with `wrangler dev`), so browsers revalidate them and
+never keep an old stylesheet. Pages still link `/styles.css?v=<STYLES_VERSION>` (`src/pages.ts`;
+the asset is matched by path, the query is ignored): bumping it gives new markup a new
+stylesheet URL, so no cache that ignores `must-revalidate` can pair it with an old copy.
+Rendered repo pages are edge-cached for up to an hour, so a markup change that needs new CSS
+also bumps `PAGE_CACHE_VERSION`.
 
 ### Security headers
 
 `src/security.ts` sets, on every response:
 
-- `Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none';
-form-action 'self'; frame-ancestors 'none'`. Pages have no scripts, inline `<style>` or
-  `style` attributes (a test checks this), so no `'unsafe-inline'` is needed.
+- `Content-Security-Policy: default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self';
+base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. Pages have no scripts, inline
+  `<style>` or `style` attributes (a test checks every page type), so no `'unsafe-inline'` is
+  needed. `font-src 'self'` (approved by the user with the Broadsheet redesign) allows only the
+  self-hosted WOFF2 files in `public/`.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
   `X-Frame-Options: DENY`, and a `Permissions-Policy` that turns off camera, microphone,
   geolocation, payment, USB and motion sensors.
@@ -293,7 +305,8 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     with nothing highlightable after them; then source name), then stale cards,
     then unavailable, then checking. All not-ranked sources collapse into one line, "Not listed
     in: A, B, C", each name linked to the source, with the checked date (one date if shared,
-    else one per source). With nothing ranked, that line follows a short empty-state card.
+    else one per source). With nothing ranked, the page leads with the outcome as its headline
+    (not ranked, or couldn't be checked) and that line follows under "Sources checked".
   - _Number formats:_ `#22` positions, "Top 0.01%" percentiles, `7.3 / 10` plus a bar for
     bounded scores, plain numbers for open-ended scores (with a "score, not a position" note),
     memberships as a count plus the largest lists.
@@ -306,11 +319,26 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     attribution). The GitHub-derived rank reads "Computed by Git Ranking from GitHub API data"
     with a link to GitHub's Terms of Service, never presented as a data license. A source with
     no license found says "License not stated" and is still credited ("Data from <name>").
-  - _Mobile:_ in the two-column grids (tiles, metrics) an odd last item spans both columns;
-    cards use tighter padding and gaps below 30rem. No collapsible sections.
+    Each card's source name carries a footnote number linking to its numbered note under
+    "Sources & licenses" (notes in page order, each with a link back to its card).
+  - _Top 3:_ rank metrics at positions 1–3 get a "Top 3" marker (`isTopRank`,
+    `src/results/render.ts`); nothing else is marked.
+  - _Mobile:_ below 960 px the columns stack (figures two per row); below 640 px figure lines
+    stack value over label, the masthead keeps only the live-source link. No collapsible
+    sections.
   - The header "Preview" badge and the footer "More ranking sources are coming soon." copy
     stay. Live pages add "Only 1 ranking source is connected so far; more are coming." under
     the summary line and never show the "Sample data" banner.
+- **Theme: "Broadsheet"** (user decision, from the redesign mockups): editorial minimalism on
+  every page. Fraunces (display, figures, italics), IBM Plex Sans (text) and IBM Plex Mono
+  (paths), self-hosted as Latin-subset WOFF2 at the top level of `public/` (SIL OFL 1.1; sources,
+  versions and licenses in the `@font-face` comment of `public/styles.css` and
+  `public/OFL-*.txt`), `font-display: swap`, the two first-paint files preloaded. One accent
+  (vermilion `#c2381b`, coral `#ff7b5c` in dark mode); light and dark follow
+  `prefers-color-scheme`; text/background pairs meet WCAG AA (ratios in the stylesheet).
+  The masthead links "How it works" (`/#how`) and "Sources" (`/#sources`) and shows
+  "N source(s) live" with N = `rankingSources.length` (`liveSourcesLabel`, `src/pages.ts`).
+  The homepage shows the hub → ranking swap as a proofreader's correction.
 - **First source:** Rising Repos, looked up live per request with the Cache API (see
   [Rising Repos](#rising-repos-first-source)). The repo header shows owner/repo and "View on
   GitHub" only: no GitHub API call (no token yet), so no stars, description or topics.
@@ -370,8 +398,9 @@ the single table of statuses, lifetimes and robots directives:
 5. **UI approach.** Stay framework-free, or adopt a framework (for example Hono for routing,
    Astro or React for pages). Also the JSON API's shape and versioning. The homepage and shared
    layout are server-rendered strings in `src/pages.ts`; design tokens (colors, type, spacing as
-   CSS custom properties, light and dark) and reusable components (`.card`, `.badge`, `.tag`,
-   `.button`, `.field-*`) live in `public/styles.css`. The results-page design is decided (above,
+   CSS custom properties, light and dark) and reusable components (`.section`, `.section-head`,
+   `.smallcaps`, `.tag`, `.btn`, `.lookup`, `.entry`) live in `public/styles.css` (the
+   Broadsheet theme, under "Decided"). The results-page design is decided (above,
    "Results page design") and can be viewed with sample data at the dev-only `/__preview` routes
    (README "Design previews"); it is wired into the production repo page.
 6. **Deep GitHub paths.** Decided (plan D3): 301 to `/<owner>/<repo>`, see

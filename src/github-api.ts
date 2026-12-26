@@ -106,6 +106,11 @@ export interface GitHubRepo extends RepoRef {
   readonly archived: boolean;
   /** The repository on github.com (always an https://github.com/ URL). */
   readonly htmlUrl: string;
+  /**
+   * GitHub's primary language (Linguist's name, e.g. "TypeScript", "C++"); absent when GitHub
+   * detects none. Plain text: escape it. Used for the header and the GitHub Trending link.
+   */
+  readonly language?: string;
 }
 
 /** Why GitHub could not tell us (all shown as "unverified"). */
@@ -174,6 +179,16 @@ function cleanDescription(value: unknown): string | undefined {
   return text.length > MAX_DESCRIPTION_CHARS ? `${text.slice(0, MAX_DESCRIPTION_CHARS)}…` : text;
 }
 
+/** Longest language name kept (Linguist's longest names are about 30 characters). */
+const MAX_LANGUAGE_CHARS = 64;
+
+/** A primary language worth keeping: a trimmed, non-empty, short string; else undefined. */
+function cleanLanguage(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  return text === "" || text.length > MAX_LANGUAGE_CHARS ? undefined : text;
+}
+
 /** A parsed repository answer. */
 export type ParsedRepository =
   | { readonly kind: "public"; readonly repo: GitHubRepo }
@@ -182,10 +197,11 @@ export type ParsedRepository =
 
 /**
  * Validate a parsed "Get a repository" body. Reads only `id`, `full_name`, `private`,
- * `disabled`, `stargazers_count`, `archived`, `description` and `html_url`; anything else is
- * ignored. Returns `null` when a field the page relies on is missing or mistyped. A missing
- * `disabled` counts as false; a description that is not a string is dropped; an `html_url`
- * outside github.com is replaced by the github.com URL of `full_name`.
+ * `disabled`, `stargazers_count`, `archived`, `description`, `html_url` and `language`;
+ * anything else is ignored. Returns `null` when a field the page relies on is missing or
+ * mistyped. A missing `disabled` counts as false; a description or language that is not a
+ * string is dropped; an `html_url` outside github.com is replaced by the github.com URL of
+ * `full_name`.
  */
 export function parseRepository(json: unknown): ParsedRepository | null {
   if (!isRecord(json)) return null;
@@ -202,6 +218,7 @@ export function parseRepository(json: unknown): ParsedRepository | null {
     return null;
   }
   const description = cleanDescription(json.description);
+  const language = cleanLanguage(json.language);
   return {
     kind: "public",
     repo: {
@@ -212,6 +229,7 @@ export function parseRepository(json: unknown): ParsedRepository | null {
       stars: json.stargazers_count,
       archived: json.archived,
       htmlUrl: isGitHubPageUrl(json.html_url) ? json.html_url : githubUrl(name),
+      ...(language === undefined ? {} : { language }),
     },
   };
 }
@@ -244,6 +262,11 @@ export const REQUIRED_FIELDS: readonly RequiredField[] = [
     test: (v) => typeof v === "string" || v === null,
   },
   { path: "html_url", expected: "an https://github.com/ URL", test: isGitHubPageUrl },
+  {
+    path: "language",
+    expected: "a string or null",
+    test: (v) => typeof v === "string" || v === null,
+  },
 ];
 
 /** One message per missing or mistyped field (empty when the answer has everything). */
@@ -561,6 +584,8 @@ function parseStoredRepo(value: unknown): GitHubRepo | undefined {
     return undefined;
   }
   const description = cleanDescription(value.description);
+  // Entries stored before the language was kept have none; a bad one is dropped, not fatal.
+  const language = cleanLanguage(value.language);
   return {
     owner: name.owner,
     repo: name.repo,
@@ -569,6 +594,7 @@ function parseStoredRepo(value: unknown): GitHubRepo | undefined {
     stars: value.stars,
     archived: value.archived,
     htmlUrl: value.htmlUrl,
+    ...(language === undefined ? {} : { language }),
   };
 }
 

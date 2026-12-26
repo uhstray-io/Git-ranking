@@ -131,7 +131,24 @@ describe("parseRepository (recorded answers)", () => {
       "stargazers_count: mistyped (expected an integer >= 0)",
       "description: missing (expected a string or null)",
       "html_url: missing (expected an https://github.com/ URL)",
+      "language: missing (expected a string or null)",
     ]);
+  });
+
+  it("keeps GitHub's primary language when there is one", () => {
+    expect(parseRepository(bodyOf(GH.renamedTarget))).toMatchObject({
+      repo: { language: "JavaScript" },
+    });
+    // found.json has "language": null: no language at all, not an empty one.
+    const parsed = parseRepository(bodyOf(GH.found));
+    expect(parsed?.kind === "public" && "language" in parsed.repo).toBe(false);
+    for (const language of ["", "   ", 42, "x".repeat(65)]) {
+      const odd = parseRepository(bodyOf(withFields(GH.found, { language })));
+      expect(odd?.kind === "public" && "language" in odd.repo).toBe(false);
+    }
+    expect(parseRepository(bodyOf(withFields(GH.found, { language: " C++ " })))).toMatchObject({
+      repo: { language: "C++" },
+    });
   });
 
   it("treats private repositories as private and disabled ones as disabled", () => {

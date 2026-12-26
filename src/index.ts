@@ -305,6 +305,7 @@ function githubJson(github: GitHubRepo) {
     id: github.id,
     fullName: `${github.owner}/${github.repo}`,
     description: github.description ?? null,
+    language: github.language ?? null,
     stars: github.stars,
     archived: github.archived,
     url: github.htmlUrl,

@@ -63,6 +63,7 @@ function repoSummary(repo: RepoRef, github: GitHubRepo | undefined): RepoSummary
     repo: repo.repo,
     verified: true,
     ...(github.description === undefined ? {} : { description: github.description }),
+    ...(github.language === undefined ? {} : { language: github.language }),
     stars: github.stars,
     archived: github.archived,
     url: github.htmlUrl,

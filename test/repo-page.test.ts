@@ -1,10 +1,12 @@
 /**
- * End-to-end: the live /<owner>/<repo> page with the real registered sources (Rising Repos),
+ * End-to-end: the live /<owner>/<repo> page with the real Rising Repos source (alone: the
+ * other registered sources have their own end-to-end file, test/external-sources-page.test.ts),
  * the network stubbed with recorded answers, an in-memory cache and a fixed clock.
  */
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type Dependencies, handleRequest } from "../src/index";
+import { risingRepos } from "../src/rankings/sources/risingrepos";
 import {
   failingFetch,
   fixedClock,
@@ -20,6 +22,7 @@ const NOW = "2026-12-26T04:00:00.000Z";
 
 function page(path: string, deps: Partial<Dependencies>, init?: RequestInit): Promise<Response> {
   return handleRequest(new Request(`${ORIGIN}${path}`, init), env, {
+    sources: [risingRepos],
     cache: new MemoryCache(),
     now: fixedClock(NOW),
     ...deps,

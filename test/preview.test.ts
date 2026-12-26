@@ -1,4 +1,6 @@
 import { env } from "cloudflare:workers";
+import { rankingSources } from "../src/rankings/registry";
+import { coverageNote } from "../src/results/build";
 import { describe, expect, it } from "vitest";
 import { parseRepoPath } from "../src/github";
 import { handleRequest } from "../src/index";
@@ -133,7 +135,7 @@ describe("preview routes", () => {
       expect(res.status).toBe(200);
       const body = await res.text();
       expect(body).toBe(off);
-      expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
+      expect(body).toContain(coverageNote(rankingSources.length));
       expect(body).not.toContain("Sample data");
       expect(body).not.toContain("sample-banner");
     });

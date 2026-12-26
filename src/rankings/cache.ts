@@ -14,8 +14,12 @@ export const DEFAULT_TTL_SECONDS = 3600;
 /** Longest TTL taken from upstream headers: one day. */
 export const MAX_TTL_SECONDS = 86_400;
 
+/** TTL of presence answers ("has a page", "tracked", "not listed"): one day. */
+export const PRESENCE_TTL_SECONDS = 86_400;
+
 const STATUS_HEADER = "x-gitranking-upstream-status";
 const FETCHED_AT_HEADER = "x-gitranking-fetched-at";
+const META_HEADER = "x-gitranking-meta";
 
 /** An upstream answer as stored in the cache. */
 export interface CachedAnswer {
@@ -24,6 +28,8 @@ export interface CachedAnswer {
   readonly body: string;
   /** ISO 8601 time the upstream answered. */
   readonly fetchedAt: string;
+  /** A short ASCII note the source keeps with the answer (e.g. the date of a data file). */
+  readonly meta?: string;
 }
 
 /**
@@ -53,10 +59,19 @@ export function ttlFromCacheControl(
   return Math.min(seconds, MAX_TTL_SECONDS);
 }
 
+export interface ReadOptions {
+  /**
+   * Asked with the stored answer's headers before its body is read: return true to skip the
+   * body (it is cancelled and `body` is ""), e.g. when the source already holds it parsed.
+   */
+  readonly skipBody?: (head: Omit<CachedAnswer, "body">) => boolean;
+}
+
 /** The stored answer for `key`, or undefined on a miss. A broken cache counts as a miss. */
 export async function readCached(
   cache: ResponseCache,
   key: string,
+  { skipBody }: ReadOptions = {},
 ): Promise<CachedAnswer | undefined> {
   let stored: Response | undefined;
   try {
@@ -70,8 +85,14 @@ export async function readCached(
   if (!Number.isInteger(status) || fetchedAt === null || Number.isNaN(Date.parse(fetchedAt))) {
     return undefined;
   }
+  const meta = stored.headers.get(META_HEADER);
+  const head = { status, fetchedAt, ...(meta === null ? {} : { meta }) };
   try {
-    return { status, body: await stored.text(), fetchedAt };
+    if (skipBody?.(head) === true) {
+      await stored.body?.cancel();
+      return { ...head, body: "" };
+    }
+    return { ...head, body: await stored.text() };
   } catch {
     return undefined;
   }
@@ -91,6 +112,7 @@ export async function writeCached(
       "cache-control": `max-age=${String(ttlSeconds)}`,
       [STATUS_HEADER]: String(answer.status),
       [FETCHED_AT_HEADER]: answer.fetchedAt,
+      ...(answer.meta === undefined ? {} : { [META_HEADER]: answer.meta }),
     },
   });
   try {

@@ -1,0 +1,15 @@
+{
+  "note": "No such repository: a real 404. TRIMMED: the body is the page's first bytes verbatim through </title> (the whole page is about 6.6 KB, the same shell as the soft 404; the source never reads it). Headers: content and caching only.",
+  "recordedAt": "2026-12-26T09:40:00Z",
+  "request": {
+    "url": "https://www.star-history.com/octocat/gr-definitely-not-a-repo-xyz/"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <meta name=\"theme-color\" content=\"#363636\" />\n  <link rel=\"icon\" href=\"/assets/favicon.ico\" />\n  <link rel=\"apple-touch-icon\" href=\"/assets/logo-icon.png\" />\n  <link rel=\"preconnect\" href=\"https://avatars.githubusercontent.com\" />\n  <link rel=\"preconnect\" href=\"https://api.star-history.com\" />\n  <title data-rh=\"true\">404 — Star History</title>"
+  }
+}

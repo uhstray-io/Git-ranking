@@ -1,4 +1,6 @@
 import { env, exports } from "cloudflare:workers";
+import { rankingSources } from "../src/rankings/registry";
+import { coverageNote } from "../src/results/build";
 import { describe, expect, it } from "vitest";
 import * as entry from "../src/index";
 import { handleRequest } from "../src/index";
@@ -176,7 +178,7 @@ describe("worker", () => {
     const body = await res.text();
     expect(body).toContain('<span class="repo-owner">octocat/</span>hello-world</');
     expect(body).toContain('href="https://github.com/octocat/hello-world"');
-    expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
+    expect(body).toContain(coverageNote(rankingSources.length));
     expect(body).toContain('<header class="masthead">');
     expect(body).toContain('<footer class="site-footer">');
     expect(body).toContain(`<link rel="stylesheet" href="${STYLESHEET_HREF}">`);

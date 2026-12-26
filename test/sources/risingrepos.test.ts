@@ -8,11 +8,13 @@ import {
 import { SourceUnavailableError } from "../../src/rankings/errors";
 import { lookupAll, rankingSources } from "../../src/rankings/registry";
 import {
+  checkAnswerShape,
   createRisingReposSource,
   entryUrl,
   parseRepoAnswer,
   parseRepoAnswerText,
   repoAnswerUrl,
+  REQUIRED_FIELDS,
   risingRepos,
   toEntry,
   USER_AGENT,
@@ -152,6 +154,103 @@ describe("Rising Repos: parsing recorded answers", () => {
     ["history not an array", { repository: { full_name: "a/b", history: {} } }],
   ])("rejects an answer with %s", (_, answer) => {
     expect(parseRepoAnswer(answer)).toBeNull();
+  });
+});
+
+describe("Rising Repos: required-field check used by the live contract", () => {
+  /** A recorded on-board answer as a plain object, ready to modify. */
+  function recorded(): { repository: Record<string, unknown> } & Record<string, unknown> {
+    return JSON.parse(RECORDINGS.onBoardHistory.response.body) as {
+      repository: Record<string, unknown>;
+    };
+  }
+
+  it("lists every field the parser reads", () => {
+    expect(REQUIRED_FIELDS.map((f) => f.path)).toEqual([
+      "repository",
+      "repository.full_name",
+      "repository.last_board_day",
+      "repository.last_rank",
+      "repository.history",
+      "repository.history[]",
+      "repository.history[].board_day",
+      "repository.history[].rank",
+    ]);
+  });
+
+  it.each([
+    ["on-board-single", RECORDINGS.onBoardSingle],
+    ["on-board-history", RECORDINGS.onBoardHistory],
+    ["on-board-top", RECORDINGS.onBoardTop],
+    ["odd-casing", RECORDINGS.oddCasing],
+  ])("accepts the recorded %s answer", (_, recording) => {
+    expect(checkAnswerShape(JSON.parse(recording.response.body))).toEqual([]);
+  });
+
+  it("ignores fields Git Ranking does not read", () => {
+    const answer = recorded();
+    const history = answer.repository.history as Record<string, unknown>[];
+    const extended = {
+      ...answer,
+      format: 2,
+      brand_new: { nested: [1, 2, 3] },
+      repository: {
+        ...answer.repository,
+        topics: ["x"],
+        history: history.map((d) => ({ ...d, stars_gained: 12 })),
+      },
+    };
+    expect(checkAnswerShape(extended)).toEqual([]);
+  });
+
+  it.each([
+    ["full_name", "repository.full_name: missing (expected"],
+    ["last_board_day", "repository.last_board_day: missing (expected"],
+    ["last_rank", "repository.last_rank: missing (expected"],
+    ["history", "repository.history: missing (expected"],
+  ])("names a missing repository.%s", (key, message) => {
+    const answer = recorded();
+    answer.repository = Object.fromEntries(
+      Object.entries(answer.repository).filter(([k]) => k !== key),
+    );
+    const problems = checkAnswerShape(answer);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(message);
+  });
+
+  it("names a missing or mistyped history field with its index", () => {
+    const answer = recorded();
+    answer.repository.history = [
+      { board_day: "2026-10-04", rank: 52 },
+      { board_day: "2026-10-29", rank: "205" },
+      { rank: 3 },
+      { board_day: "04/10/2026", rank: 0 },
+    ];
+    expect(checkAnswerShape(answer)).toEqual([
+      "repository.history[2].board_day: missing (expected a YYYY-MM-DD date string)",
+      'repository.history[3].board_day: expected a YYYY-MM-DD date string, got string "04/10/2026"',
+      'repository.history[1].rank: expected an integer >= 1, got string "205"',
+      "repository.history[3].rank: expected an integer >= 1, got number 0",
+    ]);
+  });
+
+  it.each([
+    ["full_name a number", "full_name", 42, "repository.full_name: expected"],
+    ["last_rank a float", "last_rank", 2.5, "repository.last_rank: expected an integer >= 1"],
+    ["history an object", "history", {}, "repository.history: expected a non-empty array"],
+    ["history empty", "history", [], "repository.history: expected a non-empty array"],
+    ["history items not objects", "history", ["x"], "repository.history[0]: expected an object"],
+  ])("rejects %s", (_, key, value, message) => {
+    const answer = recorded();
+    answer.repository[key] = value;
+    const problems = checkAnswerShape(answer);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(message);
+  });
+
+  it("rejects a body that is not an object or has no repository", () => {
+    expect(checkAnswerShape([])).toEqual(["answer: expected a JSON object, got array []"]);
+    expect(checkAnswerShape({ format: 1 })).toEqual(["repository: missing (expected an object)"]);
   });
 });
 

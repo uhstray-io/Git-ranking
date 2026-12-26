@@ -117,6 +117,92 @@ export function parseRepoAnswer(json: unknown): RisingReposRepo | null {
   return { fullName: repo.full_name, history, best, latest };
 }
 
+/** A field of an `/api/repo?format=json` answer that `parseRepoAnswer` reads. */
+export interface RequiredField {
+  /** Key path; `[]` means every item of an array, e.g. "repository.history[].rank". */
+  readonly path: string;
+  /** What the value must be, for messages. */
+  readonly expected: string;
+  readonly test: (value: unknown) => boolean;
+}
+
+/**
+ * Every field Git Ranking reads from an on-board answer, with the type it relies on. The live
+ * contract (`npm run contract:risingrepos`) checks answers against this list; fields not listed
+ * are ignored, so Rising Repos may add fields freely. Keep in step with `parseRepoAnswer`.
+ */
+export const REQUIRED_FIELDS: readonly RequiredField[] = [
+  { path: "repository", expected: "an object", test: isRecord },
+  {
+    path: "repository.full_name",
+    expected: 'an "owner/name" string with valid GitHub names',
+    test: isFullName,
+  },
+  { path: "repository.last_board_day", expected: "a YYYY-MM-DD date string", test: isBoardDay },
+  { path: "repository.last_rank", expected: "an integer >= 1", test: isRank },
+  {
+    path: "repository.history",
+    expected: "a non-empty array",
+    test: (value) => Array.isArray(value) && value.length > 0,
+  },
+  { path: "repository.history[]", expected: "an object", test: isRecord },
+  {
+    path: "repository.history[].board_day",
+    expected: "a YYYY-MM-DD date string",
+    test: isBoardDay,
+  },
+  { path: "repository.history[].rank", expected: "an integer >= 1", test: isRank },
+];
+
+/** The values at `path` in `json`, each with its concrete path ("repository.history[1].rank"). */
+function valuesAt(json: unknown, path: string): { where: string; value: unknown }[] {
+  let found: { where: string; value: unknown }[] = [{ where: "", value: json }];
+  for (const segment of path.split(".")) {
+    const each = segment.endsWith("[]");
+    const key = each ? segment.slice(0, -2) : segment;
+    const next: { where: string; value: unknown }[] = [];
+    for (const { where, value } of found) {
+      // A parent of the wrong type is reported by its own rule; its children are skipped.
+      if (!isRecord(value)) continue;
+      const at = where === "" ? key : `${where}.${key}`;
+      const child = value[key];
+      if (!each) next.push({ where: at, value: child });
+      else if (Array.isArray(child))
+        child.forEach((item, i) => next.push({ where: `${at}[${String(i)}]`, value: item }));
+    }
+    found = next;
+  }
+  return found;
+}
+
+/** `missing (expected X)` or `expected X, got string "3"`. */
+function problem(expected: string, value: unknown): string {
+  if (value === undefined) return `missing (expected ${expected})`;
+  const type = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  const text = JSON.stringify(value);
+  const shown = text.length > 40 ? `${text.slice(0, 40)}...` : text;
+  return `expected ${expected}, got ${type} ${shown}`;
+}
+
+/**
+ * Check a parsed on-board answer against `REQUIRED_FIELDS`. Returns one message per missing or
+ * mistyped field (empty when the answer has everything Git Ranking reads); extra fields are
+ * ignored. Stricter than `parseRepoAnswer`, which tolerates bad entries: this is for spotting
+ * upstream drift, not for serving pages.
+ */
+export function checkAnswerShape(json: unknown): string[] {
+  if (!isRecord(json)) return [`answer: ${problem("a JSON object", json)}`];
+  const problems: string[] = [];
+  for (const field of REQUIRED_FIELDS) {
+    for (const { where, value } of valuesAt(json, field.path)) {
+      if (!field.test(value)) {
+        problems.push(`${where}: ${problem(field.expected, value)}`);
+      }
+    }
+  }
+  return problems;
+}
+
 /** Parse an `/api/repo?format=json` body text; `null` if it is not JSON or not valid. */
 export function parseRepoAnswerText(text: string): RisingReposRepo | null {
   let json: unknown;

@@ -193,8 +193,10 @@ application/json`, `redirect: manual`, 3 s timeout (`AbortSignal.timeout`).
   requests from a data centre as one visitor. The owner can exempt `cf.worker.upstream_zone eq
 "gitranking.com"` in the Rising Repos zone's rules if it does.
 - **Live contract check:** `npm run contract:risingrepos` (`vitest.contract.config.ts`,
-  `test/contract/`) asks the real API about the recorded repos and checks shape and status.
-  Not part of `npm run check` or CI.
+  `test/contract/`) asks the real API about the recorded repos and checks status, case-insensitive
+  lookup, and that every field Git Ranking reads is present with the right type
+  (`REQUIRED_FIELDS` / `checkAnswerShape()` in the source); fields Rising Repos adds are ignored.
+  Not part of `npm run check` or CI. Unit tests cover `checkAnswerShape()` without the network.
 
 ## Configuration
 

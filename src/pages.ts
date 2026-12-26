@@ -239,11 +239,26 @@ function renderHowItWorks(): string {
 </ol>
 <div class="dispatch" id="sources">
 <h3 class="smallcaps">Sources</h3>
-<p>One ranking site is connected so far: <a href="https://risingrepos.com/">Rising Repos</a>, which tracks repositories gaining stars faster than their own pace predicts. More sources are coming.</p>
+<p>${connectedSourcesHtml()}</p>
 </div>
 </div>
 </div>
 </section>`;
+}
+
+/**
+ * The homepage's "Sources" line, from the registry: every connected site, linked. Some rank
+ * repositories; the others show whether one is listed, tracked or scored.
+ */
+export function connectedSourcesHtml(): string {
+  const links = rankingSources.map(
+    (s) => `<a href="${escapeHtml(s.homepage)}">${escapeHtml(s.name)}</a>`,
+  );
+  const list =
+    links.length <= 1
+      ? links.join("")
+      : `${links.slice(0, -1).join(", ")} and ${links.at(-1) ?? ""}`;
+  return `Connected so far: ${list}. Some rank repositories; others show whether a repository is listed, tracked or scored. More sources are coming.`;
 }
 
 export function renderHome(publicOrigin: string, form: LookupFormState = {}): string {

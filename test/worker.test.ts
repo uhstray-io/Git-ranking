@@ -71,10 +71,10 @@ describe("worker", () => {
       }
     });
 
-    it("says one source is connected and more are coming", async () => {
+    it("lists the connected sources and says more are coming", async () => {
       const body = await (await get("/")).text();
       expect(body).toContain(
-        'One ranking site is connected so far: <a href="https://risingrepos.com/">Rising Repos</a>, which tracks',
+        'Connected so far: <a href="https://risingrepos.com/">Rising Repos</a>, <a href="https://github.com/EvanLi/Github-Ranking">EvanLi/Github-Ranking</a>, <a href="https://www.star-history.com/">Star History</a>, <a href="https://www.libhunt.com/">LibHunt</a>, <a href="https://scorecard.dev/">OpenSSF Scorecard</a> and <a href="https://awesome.ecosyste.ms/">Ecosyste.ms Awesome</a>. Some rank repositories;',
       );
       expect(body).toContain("More sources are coming.");
       expect(body).toContain("Not affiliated with or endorsed by GitHub.");

@@ -2,13 +2,15 @@
  * Security headers added to every response the Worker returns: pages, JSON, redirects, errors
  * and static assets (with `run_worker_first`, assets are served through the Worker too).
  *
- * The pages load only same-origin CSS and the same-origin favicon, have no scripts, no inline
- * `style` attributes and no inline `<style>`, so the policy needs no `'unsafe-inline'`.
+ * The pages load only same-origin CSS, same-origin web fonts (the WOFF2 files at the top level
+ * of public/) and the same-origin favicon, have no scripts, no inline `style` attributes and no
+ * inline `<style>`, so the policy needs no `'unsafe-inline'`.
  * Keep it that way: an inline script or style would be blocked by this policy.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
   "style-src 'self'",
+  "font-src 'self'",
   "img-src 'self'",
   "base-uri 'none'",
   "form-action 'self'",

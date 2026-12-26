@@ -57,6 +57,14 @@ export function parseRepoPath(pathname: string): RepoRef | null {
   return toRepoRef(segments[1] ?? "", segments[2] ?? "");
 }
 
+/**
+ * Case-insensitive key of a repository: `lower(owner) + "/" + lower(repo)`. GitHub names are
+ * ASCII and case-insensitive, so two refs with the same key name the same repository.
+ */
+export function repoKey(ref: RepoRef): string {
+  return `${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}`;
+}
+
 /** Hosts accepted in pasted repository URLs (compared case-insensitively). */
 const GITHUB_HOSTS = new Set(["github.com", "www.github.com"]);
 

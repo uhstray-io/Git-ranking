@@ -5,6 +5,7 @@ import {
   isValidRepoName,
   parseRepoInput,
   parseRepoPath,
+  repoKey,
 } from "../src/github";
 
 describe("isValidOwner", () => {
@@ -158,5 +159,12 @@ describe("parseRepoInput", () => {
     ["markup", "<script>alert(1)</script>"],
   ])("rejects %s", (_label, input) => {
     expect(parseRepoInput(input)).toBeNull();
+  });
+});
+
+describe("repoKey", () => {
+  it("lowercases owner and repo", () => {
+    expect(repoKey({ owner: "PALLETS", repo: "Flask" })).toBe("pallets/flask");
+    expect(repoKey({ owner: "pallets", repo: "flask" })).toBe("pallets/flask");
   });
 });

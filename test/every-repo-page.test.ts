@@ -127,7 +127,7 @@ describe("repo page outcomes", () => {
     );
     expect(pageText(body)).toContain(SORRY);
     expect(body).toContain(
-      'We checked 1 ranking source: Source b (checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>).',
+      'We checked 1 source: Source b (checked <time datetime="2026-12-26T04:00:00.000Z">Dec 26, 2026</time>).',
     );
     expect(body).toContain(
       "We haven’t confirmed that github.com/octocat/hello-world exists; check the spelling if you expected a page.",

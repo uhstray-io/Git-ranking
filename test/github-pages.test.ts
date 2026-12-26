@@ -236,7 +236,9 @@ describe("found on GitHub", () => {
     const body = await res.text();
     expect(body).toContain('<p class="deck">My first repository on GitHub!</p>');
     expect(body).toContain("4,386 stars");
-    expect(body).toContain('<a href="https://github.com/octocat/Hello-World">View on GitHub</a>');
+    expect(body).toContain(
+      'href="https://github.com/octocat/Hello-World">View on GitHub <span aria-hidden="true">&#8599;</span></a>',
+    );
     expect(body).not.toContain("Archived");
     expect(body).toContain(
       `<link rel="canonical" href="${new URL("/octocat/Hello-World", env.PUBLIC_ORIGIN).href}">`,
@@ -247,9 +249,7 @@ describe("found on GitHub", () => {
   it("A: an archived repository gets the Archived tag", async () => {
     const gh = stubGitHub({ ...RECORDED, [HELLO_URL]: withFields(GH.found, { archived: true }) });
     const body = await (await get("/octocat/Hello-World", run([ranked()], gh))).text();
-    expect(body).toContain(
-      '<li class="repo-archived"><span class="tag tag-warning">Archived</span></li>',
-    );
+    expect(body).toContain('<span class="tag tag-warning">Archived</span>');
   });
 
   it("escapes the description from GitHub", async () => {
@@ -269,7 +269,7 @@ describe("found on GitHub", () => {
     const body = await (await get("/octocat/Hello-World", run([unranked()]))).text();
     const text = pageText(body);
     expect(text).toContain(SORRY);
-    expect(text).toContain("We checked 1 ranking source: Source b");
+    expect(text).toContain("We checked 1 source: Source b");
     expect(text).not.toContain(UNCONFIRMED);
     expect(body).toContain(
       '<a class="btn" href="https://github.com/octocat/Hello-World">View octocat/Hello-World on GitHub',

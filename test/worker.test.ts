@@ -30,9 +30,7 @@ describe("worker", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       const body = await res.text();
-      expect(body).toContain(
-        '<h1 id="hero-title">Where a repository <em>stands</em>, across the web.</h1>',
-      );
+      expect(body).toContain('<h1 id="hero-title">See where any GitHub repository ranks.</h1>');
       expect(body).toContain("See where any GitHub repository ranks across the web.");
       expect(body).toContain(`<link rel="stylesheet" href="${STYLESHEET_HREF}">`);
       expect(body).toContain('<a class="skip-link" href="#main">');
@@ -42,7 +40,7 @@ describe("worker", () => {
       const body = await (await get("/")).text();
       const host = new URL(env.PUBLIC_ORIGIN).host;
       expect(host).toContain("ranking");
-      expect(body).toContain("git<del>hub</del><ins>ranking</ins>");
+      expect(body).toContain("git<del>hub</del>.com/owner/repo");
       const [before, after] = host.split("ranking");
       expect(body).toContain(
         `${before ?? ""}<span class="swap-in">ranking</span>${after ?? ""}/owner/repo`,

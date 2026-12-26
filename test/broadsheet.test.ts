@@ -102,7 +102,7 @@ describe("every page type", () => {
       expect(body).toContain(`<a href="${SOURCES_HREF}">Sources</a>`);
       const live = liveSourcesLabel(rankingSources.length);
       expect(body).toContain(
-        `<a class="nav-live" href="${SOURCES_HREF}"><span class="live-long">${live.long}</span><span class="live-short">${live.short}</span></a>`,
+        `<a class="nav-live" href="${SOURCES_HREF}"><span class="live-dot" aria-hidden="true"></span><span class="live-long">${live.long}</span><span class="live-short">${live.short}</span></a>`,
       );
       expect(body).toContain('<span class="tag tag-preview">Preview</span>');
       expect(body).toContain('<footer class="site-footer">');
@@ -149,7 +149,7 @@ describe("content security policy", () => {
   });
 
   it("is sent with font-src 'self' on pages and on font files", async () => {
-    for (const path of ["/", "/fraunces-latin-var.woff2"]) {
+    for (const path of ["/", "/ibm-plex-sans-latin-var.woff2"]) {
       const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`));
       expect(res.headers.get("content-security-policy")).toBe(CONTENT_SECURITY_POLICY);
     }
@@ -169,7 +169,7 @@ describe("self-hosted fonts", () => {
 
   it("every @font-face file is a top-level same-origin WOFF2, served as font/woff2", async () => {
     const urls = [...(await cssText()).matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1] ?? "");
-    expect(urls.length).toBeGreaterThanOrEqual(5);
+    expect(urls.length).toBeGreaterThanOrEqual(3);
     for (const url of urls) {
       expect(url).toMatch(/^\/[a-z0-9-]+\.woff2$/);
       const res = await exports.default.fetch(new Request(`${ORIGIN}${url}`));
@@ -186,7 +186,7 @@ describe("self-hosted fonts", () => {
     for (const font of PRELOADED_FONTS) expect(css).toContain(`url("${font}")`);
   });
 
-  it.each(["/OFL-Fraunces.txt", "/OFL-IBMPlexSans.txt", "/OFL-IBMPlexMono.txt"])(
+  it.each(["/OFL-IBMPlexSans.txt", "/OFL-IBMPlexMono.txt"])(
     "ships the license text %s",
     async (path) => {
       const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`));

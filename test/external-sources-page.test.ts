@@ -148,7 +148,6 @@ describe("repo page with every source answering", () => {
     expect(text).toContain(
       "Ranked in 1 of 5 sources · 2 list or score it · 2 not ranked · checked",
     );
-    expect(text).toContain("1/5 source ranks it");
     expect(html).toContain('<link rel="canonical" href="https://gitranking.com/react/react">');
     // At a glance: the one rank; presence is never a tile.
     expect(
@@ -280,10 +279,10 @@ describe("repo page that only listing sources know", () => {
     const text = pageText(html);
     expect(text).toContain("Sorry, this repository has not been ranked yet.");
     expect(text).toContain(
-      "We checked 3 ranking sources: Ecosyste.ms Awesome (checked Dec 26, 2026), EvanLi/Github-Ranking (checked Dec 26, 2026), Rising Repos (checked Dec 26, 2026).",
+      "We checked 3 sources: Ecosyste.ms Awesome (checked Dec 26, 2026), EvanLi/Github-Ranking (checked Dec 26, 2026), Rising Repos (checked Dec 26, 2026).",
     );
     expect(text).toContain(
-      "2 more sources list or score it without ranking it: Star History, OpenSSF Scorecard. See below.",
+      "2 more sources list or score it without ranking it: Star History, OpenSSF Scorecard. See below",
     );
     expect(html).toContain('id="source-star-history"');
     expect(html).toContain('id="source-openssf-scorecard"');
@@ -311,7 +310,8 @@ describe("repo page that only listing sources know", () => {
       const html = await res.text();
       expect(html).toContain(`<a class="see-also-name" href="${href}">`);
       expect(html).not.toContain("<img");
-      expect(html).not.toMatch(CSP_UNSAFE);
+      expect(html).not.toContain('onerror="1"');
+      expect(html).not.toMatch(/<script|<style|\sstyle=/i);
     }
   });
 

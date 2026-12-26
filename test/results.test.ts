@@ -50,7 +50,15 @@ function credit(html: string, name: string): string {
 
 describe("preview fixtures", () => {
   it("are all marked as sample data and use fictional repositories", () => {
-    expect(PREVIEW_VARIANTS.map((v) => v.id)).toEqual(["popular", "small", "none", "states"]);
+    expect(PREVIEW_VARIANTS.map((v) => v.id)).toEqual([
+      "popular",
+      "small",
+      "none",
+      "states",
+      "single",
+      "not-ranked-listed",
+      "unavailable",
+    ]);
     for (const v of PREVIEW_VARIANTS) {
       expect(v.model.sample).toBe(true);
       expect(v.model.repo.owner).toBe("sample-org");
@@ -184,7 +192,7 @@ describe("renderResultsPage", () => {
     ]);
     const tiles = block(html, "figures", "ul");
     expect(tiles).toContain(
-      '<span class="figure-value"><span class="metric-hash">#</span>22</span><span class="figure-label">All of GitHub</span><span class="figure-source">GitHub star rank</span>',
+      '<span class="figure-value"><span class="metric-hash">#</span>22</span><span class="figure-label">All of GitHub</span><span class="figure-source">GitHub star rank <span class="figure-jump" aria-hidden="true">&darr;</span></span>',
     );
     expect(tiles).toContain(
       '<span class="figure-value">Top 0.01%</span><span class="figure-label">by downloads · npm</span>',
@@ -220,7 +228,7 @@ describe("renderResultsPage", () => {
     );
     const scorecard = card(html, "openssf-scorecard");
     expect(scorecard).toContain('7.3<span class="metric-max"> / 10</span>');
-    expect(scorecard).toContain('<rect class="rule-bar-fill" width="73" height="3"/>');
+    expect(scorecard).toContain('<rect class="rule-bar-fill" width="73" height="6" rx="3"/>');
     const openRank = card(html, "opendigger-openrank");
     expect(openRank).toContain("3,708.2");
     expect(openRank).toContain("A score, not a position");
@@ -285,7 +293,7 @@ describe("renderResultsPage", () => {
       '<h1 id="outcome-title" class="empty-state-title">Sorry, this repository has not been ranked <em>yet</em>.</h1>',
     );
     expect(empty).toContain(
-      'We checked 6 ranking sources: awesome.ecosyste.ms (checked <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time>), best-of-lists (checked',
+      'We checked 6 sources: awesome.ecosyste.ms (checked <time datetime="2026-12-24T06:00:00Z">Dec 24, 2026</time>), best-of-lists (checked',
     );
     expect(empty).toContain(
       "Most rankings cover only the top few hundred or thousand repositories, so this is normal for smaller or newer projects.",
@@ -340,7 +348,7 @@ describe("renderResultsPage", () => {
     expect(pending).toContain('<span class="tag tag-muted">Checking</span>');
     expect(pending).toContain('<div class="skeleton" aria-hidden="true">');
     expect(block(html, "entry not-listed", "article")).toContain(
-      '<span class="tag tag-muted">Not ranked</span>',
+      '<span class="tag tag-muted">Not listed</span>',
     );
     expect(html).toContain("1 not ranked &middot; 1 still checking &middot; 1 unavailable");
   });
@@ -435,7 +443,7 @@ describe("renderResultsPage", () => {
     expect(html).toContain(`href="https://tos.example/&quot;${escaped}"`);
     // Every new place a value lands: highlight tile, stale card, not-listed line, credits.
     expect(block(html, "figures", "ul")).toContain(
-      `<span class="figure-label">of 2 · ${escaped}</span><span class="figure-source">${escaped}</span>`,
+      `<span class="figure-label">of 2 · ${escaped}</span><span class="figure-source">${escaped} <span class="figure-jump" aria-hidden="true">&darr;</span></span>`,
     );
     expect(card(html, "evil-stale")).toContain("Stale data");
     expect(block(html, "entry not-listed", "article")).toContain(`>${escaped}</a>, <a `);
@@ -462,7 +470,7 @@ describe("renderResultsPage", () => {
         results: [{ source: first.source, measured: first.measured, status: "unranked" }],
       });
       expect(html).toContain(
-        "We checked 1 ranking source: EvanLi/Github-Ranking. Most rankings cover only",
+        "We checked 1 source: EvanLi/Github-Ranking. Most rankings cover only",
       );
     });
 
@@ -477,7 +485,7 @@ describe("renderResultsPage", () => {
         ...base,
         results: [{ ...first, source: { ...first.source, name: "<b>x</b>" } }],
       });
-      expect(html).toContain("We checked 1 ranking source: &lt;b&gt;x&lt;/b&gt; (checked");
+      expect(html).toContain("We checked 1 source: &lt;b&gt;x&lt;/b&gt; (checked");
       expect(html).not.toContain("<b>x</b>");
     });
 
@@ -533,5 +541,64 @@ describe("renderResultsPage", () => {
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("data:text");
     expect(html).toContain(`<span>${first.source.name}</span>`);
+  });
+
+  it("includes a lookup form on ranked pages and Try again on unavailable pages", () => {
+    const rankedHtml = renderResultsPage(variant("popular"));
+    expect(rankedHtml).toContain('action="/lookup"');
+    expect(rankedHtml).toContain('href="#q"');
+
+    const unavailableHtml = renderResultsPage(variant("unavailable"));
+    expect(unavailableHtml).toContain(
+      '<a class="btn" href="/sample-org/unreachable-demo">Try again</a>',
+    );
+    expect(unavailableHtml).not.toContain("Other sources on this page are unaffected.");
+    expect(unavailableHtml).toContain("Try again in a moment.");
+  });
+
+  it("omits At a glance when no fresh highlight exists, and deduplicates license names in credits", () => {
+    const staleOnly: ResultsPageModel = {
+      sample: true,
+      generatedAt: "2026-12-24T12:00:00Z",
+      repo: { owner: "sample-org", repo: "stale-only" },
+      results: [
+        {
+          source: {
+            id: "dedup-source",
+            name: "Dedup Source",
+            homepage: "https://dedup.example/",
+            attribution: "Data from Dedup Source, CC BY-SA 4.0",
+            license: {
+              kind: "license",
+              name: "CC BY-SA 4.0",
+              url: "https://creativecommons.org/licenses/by-sa/4.0/",
+            },
+            cadence: { every: 1, unit: "week" },
+          },
+          measured: "Weekly rankings",
+          status: "ranked",
+          metrics: [{ kind: "rank", rank: 5, scope: { kind: "global", label: "All" } }],
+          freshness: { asOf: "2026-11-01T00:00:00Z" },
+        },
+      ],
+    };
+    const html = renderResultsPage(staleOnly);
+    expect(html).not.toContain('class="glance"');
+    expect(html).toContain(
+      '<span class="credit">Data from Dedup Source, CC BY-SA 4.0 &middot; <a href="https://creativecommons.org/licenses/by-sa/4.0/">License terms</a></span>',
+    );
+    expect(html).not.toContain("CC BY-SA 4.0 &middot; License: <a");
+  });
+
+  it("shows GitHub metadata, role tags, and a jump link on verified not-ranked-listed pages", () => {
+    const html = renderResultsPage(variant("not-ranked-listed"));
+    expect(html).toContain('<p class="deck">');
+    expect(html).toContain('<li class="repo-language">Rust</li>');
+    expect(html).toContain('<span class="tag tag-info">Score</span>');
+    expect(html).toContain('<span class="tag tag-info">Listed</span>');
+    expect(html).toContain(
+      '<a href="#results">See below <span aria-hidden="true">&darr;</span></a>',
+    );
+    expect(html).not.toContain("We haven’t confirmed");
   });
 });

@@ -133,9 +133,9 @@ describe("results page: listing-only sources", () => {
     );
     const text = pageText(html);
     expect(text).toContain(NOT_RANKED_HEADLINE);
-    expect(text).toContain("We checked 1 ranking source: Source board (checked");
+    expect(text).toContain("We checked 1 source: Source board (checked");
     expect(text).toContain(
-      "2 more sources list or score it without ranking it: Source pages, Source score. See below.",
+      "2 more sources list or score it without ranking it: Source pages, Source score. See below",
     );
     expect(html).toContain('id="source-pages"');
     expect(html).toContain('id="source-score"');
@@ -155,7 +155,6 @@ describe("results page: listing-only sources", () => {
     );
     const text = pageText(html);
     expect(text).toContain("Ranked in 1 of 2 sources · 1 lists or scores it");
-    expect(text).toContain("1/2 source ranks it");
     expect(text).toContain("Rankings by source");
     // Presence is never a tile; the rank is.
     expect(

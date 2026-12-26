@@ -1,48 +1,82 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { lookupAll, rankingSources } from "../src/rankings/registry";
-import type { RankingSource } from "../src/rankings/types";
+import { GENERIC_UNAVAILABLE, SourceUnavailableError } from "../src/rankings/errors";
+import { lookupAll, rankingSources, sourceInfo } from "../src/rankings/registry";
+import type { RankingEntry, RankingSource } from "../src/rankings/types";
+import { fixedClock, MemoryCache, noFetch } from "./support";
 
 const repo = { owner: "octocat", repo: "hello-world" };
 const ctx = {
   env,
-  fetch: () => Promise.reject(new Error("network disabled in tests")),
+  fetch: noFetch(),
+  cache: new MemoryCache(),
+  now: fixedClock("2026-12-26T00:00:00Z"),
+};
+
+const entry: RankingEntry = {
+  metrics: [{ kind: "rank", rank: 3, outOf: 100, scope: { kind: "global", label: "All" } }],
+  asOf: "2026-12-25",
 };
 
 function fakeSource(id: string, lookup: RankingSource["lookup"]): RankingSource {
-  return { id, name: `Source ${id}`, homepage: `https://${id}.example`, lookup };
+  return {
+    id,
+    name: `Source ${id}`,
+    homepage: `https://${id}.example`,
+    measured: `What ${id} measures`,
+    license: { kind: "not-stated" },
+    lookup,
+  };
+}
+
+function info(id: string) {
+  return {
+    id,
+    name: `Source ${id}`,
+    homepage: `https://${id}.example`,
+    measured: `What ${id} measures`,
+    license: { kind: "not-stated" },
+  };
 }
 
 describe("ranking registry", () => {
-  it("ships with no real sources yet", () => {
-    expect(rankingSources).toEqual([]);
+  it("registers Rising Repos as the only source so far", () => {
+    expect(rankingSources.map((s) => s.id)).toEqual(["risingrepos"]);
   });
 
   it("returns no outcomes when there are no sources", async () => {
     await expect(lookupAll(repo, [], ctx)).resolves.toEqual([]);
   });
 
-  it("maps ranked, unranked and failing sources, in order", async () => {
+  it("maps ranked, unranked, pending and failing sources, in order", async () => {
     const sources = [
-      fakeSource("a", () => Promise.resolve({ rank: 3, outOf: 100 })),
-      fakeSource("b", () => Promise.resolve(null)),
-      fakeSource("c", () => Promise.reject(new Error("boom"))),
+      fakeSource("a", () => Promise.resolve({ status: "ranked", entry })),
+      fakeSource("b", () =>
+        Promise.resolve({ status: "unranked", checkedAt: "2026-12-25T01:00:00Z" }),
+      ),
+      fakeSource("c", () => Promise.resolve({ status: "pending", note: "Next crawl." })),
+      fakeSource("d", () => Promise.reject(new SourceUnavailableError("D is down."))),
     ];
 
     const outcomes = await lookupAll(repo, sources, ctx);
 
     expect(outcomes).toEqual([
-      {
-        source: { id: "a", name: "Source a", homepage: "https://a.example" },
-        status: "ranked",
-        entry: { rank: 3, outOf: 100 },
-      },
-      { source: { id: "b", name: "Source b", homepage: "https://b.example" }, status: "unranked" },
-      {
-        source: { id: "c", name: "Source c", homepage: "https://c.example" },
-        status: "error",
-        message: "boom",
-      },
+      { source: info("a"), status: "ranked", entry },
+      { source: info("b"), status: "unranked", checkedAt: "2026-12-25T01:00:00Z" },
+      { source: info("c"), status: "pending", note: "Next crawl." },
+      { source: info("d"), status: "error", message: "D is down." },
+    ]);
+  });
+
+  it("never shows a source's internal error message", async () => {
+    const sources = [
+      fakeSource("x", () => Promise.reject(new TypeError("secret internals at line 42"))),
+      fakeSource("y", () => Promise.reject(new Error("boom"))),
+    ];
+    const outcomes = await lookupAll(repo, sources, ctx);
+    expect(outcomes.map((o) => (o.status === "error" ? o.message : ""))).toEqual([
+      GENERIC_UNAVAILABLE,
+      GENERIC_UNAVAILABLE,
     ]);
   });
 
@@ -50,11 +84,21 @@ describe("ranking registry", () => {
     const seen: unknown[] = [];
     const source = fakeSource("spy", (r, c) => {
       seen.push(r, c);
-      return Promise.resolve(null);
+      return Promise.resolve({ status: "unranked", checkedAt: "2026-12-26T00:00:00Z" });
     });
 
     await lookupAll(repo, [source], ctx);
 
     expect(seen).toEqual([repo, ctx]);
+  });
+
+  it("exposes source metadata without the lookup function", () => {
+    const source = {
+      ...fakeSource("m", () => Promise.reject(new Error("unused"))),
+      cadence: { every: 1, unit: "day" } as const,
+    };
+    const meta = sourceInfo(source);
+    expect(meta).toEqual({ ...info("m"), cadence: { every: 1, unit: "day" } });
+    expect(JSON.parse(JSON.stringify(meta))).toEqual(meta);
   });
 });

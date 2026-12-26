@@ -4,11 +4,13 @@
  * ./public are served through the ASSETS binding only when no route matched.
  */
 import { githubUrl } from "./github";
-import { lookupErrorMessage, renderHome, renderNotFound, renderRepo } from "./pages";
+import { lookupErrorMessage, renderHome, renderNotFound } from "./pages";
 import { PREVIEW_VARIANTS } from "./preview/fixtures";
 import { renderPreviewIndex, renderPreviewResults } from "./preview/pages";
 import { lookupAll, rankingSources } from "./rankings/registry";
-import type { RankingSource } from "./rankings/types";
+import type { RankingSource, ResponseCache } from "./rankings/types";
+import { buildResultsPage } from "./results/build";
+import { renderResultsPage } from "./results/render";
 import { matchRoute, previewRoutesEnabled, wwwRedirectTarget } from "./router";
 import { withSecurityHeaders } from "./security";
 
@@ -36,11 +38,25 @@ function wantsJson(request: Request): boolean {
   return accept.includes("application/json") && !accept.includes("text/html");
 }
 
-async function route(
-  request: Request,
-  env: Env,
-  sources: readonly RankingSource[],
-): Promise<Response> {
+/** What the repo route depends on. Injectable so tests never touch the network or the cache. */
+export interface Dependencies {
+  readonly sources: readonly RankingSource[];
+  readonly fetch: typeof fetch;
+  readonly cache: ResponseCache;
+  readonly now: () => Date;
+}
+
+/** Production dependencies: the registered sources, the global fetch and `caches.default`. */
+function defaultDependencies(): Dependencies {
+  return {
+    sources: rankingSources,
+    fetch: fetch.bind(globalThis),
+    cache: caches.default,
+    now: () => new Date(),
+  };
+}
+
+async function route(request: Request, env: Env, deps: Dependencies): Promise<Response> {
   const url = new URL(request.url);
 
   // www.<PUBLIC_ORIGIN host> -> PUBLIC_ORIGIN, same path and query, for every path (assets too).
@@ -68,10 +84,15 @@ async function route(
             400,
           );
     case "repo": {
-      const outcomes = await lookupAll(match.repo, sources, { env, fetch: fetch.bind(globalThis) });
+      const outcomes = await lookupAll(match.repo, deps.sources, {
+        env,
+        fetch: deps.fetch,
+        cache: deps.cache,
+        now: deps.now,
+      });
       return wantsJson(request)
         ? json({ repo: { ...match.repo, githubUrl: githubUrl(match.repo) }, rankings: outcomes })
-        : html(renderRepo(match.repo, outcomes));
+        : html(renderResultsPage(buildResultsPage(match.repo, outcomes, deps.now().toISOString())));
     }
     case "preview-index":
       return html(renderPreviewIndex(PREVIEW_VARIANTS));
@@ -92,15 +113,17 @@ async function notFound(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * Handle one request. `sources` is injectable so tests can exercise the
- * ranking flow without real sources.
+ * Handle one request. `deps` is injectable (any part of it) so tests can exercise the ranking
+ * flow with stub sources, a stubbed network, a fake cache and a fixed clock.
  */
 export async function handleRequest(
   request: Request,
   env: Env,
-  sources: readonly RankingSource[] = rankingSources,
+  deps: Partial<Dependencies> = {},
 ): Promise<Response> {
-  const response = withSecurityHeaders(await route(request, env, sources));
+  const response = withSecurityHeaders(
+    await route(request, env, { ...defaultDependencies(), ...deps }),
+  );
   return request.method === "HEAD" ? new Response(null, response) : response;
 }
 

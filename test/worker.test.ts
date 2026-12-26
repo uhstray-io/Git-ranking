@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { handleRequest } from "../src/index";
 import type { RankingSource } from "../src/rankings/types";
+import { fixedClock, MemoryCache, noFetch } from "./support";
 
 const ORIGIN = "https://example.test";
 
@@ -56,10 +57,10 @@ describe("worker", () => {
       }
     });
 
-    it("says rankings are coming soon and does not claim data", async () => {
+    it("says one source is connected and more are coming", async () => {
       const body = await (await get("/")).text();
-      expect(body).toContain("Rankings coming soon");
-      expect(body).toContain("No ranking sites are connected yet.");
+      expect(body).toContain("More sources coming soon");
+      expect(body).toContain("One ranking site is connected so far: Rising Repos");
       expect(body).toContain("Not affiliated with or endorsed by GitHub.");
     });
 
@@ -152,20 +153,26 @@ describe("worker", () => {
     });
   });
 
-  it("serves a placeholder page for /<owner>/<repo> in the shared layout", async () => {
+  it("serves the results page for /<owner>/<repo> in the shared layout", async () => {
+    // The network is blocked in tests (vitest.config.ts), so the one source is unavailable.
     const res = await get("/octocat/hello-world");
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain("<h1>octocat/hello-world</h1>");
+    expect(body).toContain('<span class="repo-owner">octocat/</span>hello-world</h1>');
     expect(body).toContain('href="https://github.com/octocat/hello-world"');
-    expect(body).toContain("No ranking sources are connected yet.");
+    expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
     expect(body).toContain('<header class="site-header">');
     expect(body).toContain('<footer class="site-footer">');
     expect(body).toContain('<link rel="stylesheet" href="/styles.css">');
+    expect(body).not.toContain("Sample data");
   });
 
   it("returns JSON when asked", async () => {
-    const res = await get("/octocat/hello-world", { headers: { accept: "application/json" } });
+    const res = await handleRequest(
+      new Request(`${ORIGIN}/octocat/hello-world`, { headers: { accept: "application/json" } }),
+      env,
+      { sources: [], cache: new MemoryCache(), fetch: noFetch() },
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(await res.json()).toEqual({
@@ -303,17 +310,37 @@ describe("worker", () => {
     });
   });
 
-  it("renders outcomes from injected ranking sources", async () => {
+  it("renders outcomes from injected ranking sources, escaped", async () => {
     const sources: RankingSource[] = [
       {
         id: "fake",
         name: "Fake <List>",
         homepage: "https://fake.example",
-        lookup: () => Promise.resolve({ rank: 7, outOf: 50 }),
+        measured: "Things & <stuff>",
+        license: { kind: "not-stated" },
+        lookup: () =>
+          Promise.resolve({
+            status: "ranked",
+            entry: {
+              metrics: [
+                { kind: "rank", rank: 7, outOf: 50, scope: { kind: "global", label: "All <b>" } },
+              ],
+              asOf: "2026-12-26T00:00:00Z",
+            },
+          }),
       },
     ];
-    const res = await handleRequest(new Request(`${ORIGIN}/octocat/hello-world`), env, sources);
+    const res = await handleRequest(new Request(`${ORIGIN}/octocat/hello-world`), env, {
+      sources,
+      cache: new MemoryCache(),
+      fetch: noFetch(),
+      now: fixedClock("2026-12-26T01:00:00Z"),
+    });
     const body = await res.text();
-    expect(body).toContain('<a href="https://fake.example">Fake &lt;List&gt;</a>: #7 of 50');
+    expect(body).toContain('<a href="https://fake.example">Fake &lt;List&gt;</a>');
+    expect(body).toContain('<span class="metric-hash">#</span>7');
+    expect(body).toContain("of 50 · All &lt;b&gt;");
+    expect(body).toContain("Things &amp; &lt;stuff&gt;");
+    expect(body).not.toContain("<b>");
   });
 });

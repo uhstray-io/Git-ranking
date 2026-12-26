@@ -6,7 +6,8 @@
  *
  * The sources are the kinds surveyed in docs/research/ranking-sources.md, with their real
  * names, homepages and data licenses, so the design can be judged against what real cards
- * will need to show. None of them is connected (see src/rankings/registry.ts).
+ * will need to show. None of them is connected (the live sources are in
+ * src/rankings/registry.ts).
  */
 import type { ResultsPageModel, SourceInfo, SourceResult } from "../results/model";
 import { GITHUB_STAR_RANK_SOURCE_ID } from "../results/rules";

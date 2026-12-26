@@ -4,6 +4,7 @@ import { parseRepoPath } from "../src/github";
 import { handleRequest } from "../src/index";
 import { PREVIEW_VARIANTS } from "../src/preview/fixtures";
 import { matchRoute, previewRoutesEnabled } from "../src/router";
+import { fixedClock, MemoryCache, noFetch } from "./support";
 
 const ORIGIN = "https://example.test";
 
@@ -18,8 +19,13 @@ function envWith(previewRoutes: string): Env {
   return { ...env, PREVIEW_ROUTES: previewRoutes } as unknown as Env;
 }
 
+/** No network, an empty cache and a fixed clock, so two renders of a repo page match. */
 function get(path: string, e: Env, init?: RequestInit): Promise<Response> {
-  return handleRequest(new Request(`${ORIGIN}${path}`, init), e);
+  return handleRequest(new Request(`${ORIGIN}${path}`, init), e, {
+    fetch: noFetch(),
+    cache: new MemoryCache(),
+    now: fixedClock("2026-12-26T00:00:00Z"),
+  });
 }
 
 describe("preview flag", () => {
@@ -127,7 +133,7 @@ describe("preview routes", () => {
       expect(res.status).toBe(200);
       const body = await res.text();
       expect(body).toBe(off);
-      expect(body).toContain("No ranking sources are connected yet.");
+      expect(body).toContain("Only 1 ranking source is connected so far; more are coming.");
       expect(body).not.toContain("Sample data");
       expect(body).not.toContain("noindex");
     });

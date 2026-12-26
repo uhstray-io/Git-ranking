@@ -1,0 +1,125 @@
+/**
+ * Shared test doubles: an in-memory `ResponseCache`, stub `fetch` functions and the recorded
+ * Rising Repos answers in test/fixtures/risingrepos/. Nothing here touches the network or the
+ * real edge cache.
+ */
+import notOnBoard from "./fixtures/risingrepos/not-on-board.json";
+import oddCasing from "./fixtures/risingrepos/odd-casing.json";
+import onBoardHistory from "./fixtures/risingrepos/on-board-history.json";
+import onBoardSingle from "./fixtures/risingrepos/on-board-single.json";
+import onBoardTop from "./fixtures/risingrepos/on-board-top.json";
+import type { ResponseCache } from "../src/rankings/types";
+
+/** One recorded upstream exchange (see the "note" in each file). */
+export interface Recording {
+  readonly note: string;
+  readonly recordedAt: string;
+  readonly request: { readonly url: string };
+  readonly response: {
+    readonly status: number;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly body: string;
+  };
+}
+
+export const RECORDINGS = {
+  onBoardSingle,
+  onBoardHistory,
+  onBoardTop,
+  oddCasing,
+  notOnBoard,
+} satisfies Record<string, Recording>;
+
+/** A fresh Response for a recording (bodies can only be read once). */
+export function replay(recording: Recording, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(recording.response.body, {
+    status: recording.response.status,
+    headers: { ...recording.response.headers, ...extraHeaders },
+  });
+}
+
+export interface FetchCall {
+  readonly url: string;
+  readonly init: RequestInit | undefined;
+}
+
+/** A stub fetch that records its calls and answers with `respond`. */
+export function stubFetch(
+  respond: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
+): { fetch: typeof fetch; calls: FetchCall[] } {
+  const calls: FetchCall[] = [];
+  const stub = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = input instanceof Request ? input.url : input.toString();
+    calls.push({ url, init });
+    return Promise.resolve(respond(url, init));
+  };
+  return { fetch: stub, calls };
+}
+
+/** A fetch that never answers until its signal aborts (a hung upstream). */
+export function hangingFetch(): typeof fetch {
+  const stub = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+    new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      if (signal === undefined || signal === null) return;
+      signal.addEventListener("abort", () => {
+        reject(signal.reason instanceof Error ? signal.reason : new Error("aborted"));
+      });
+    });
+  return stub;
+}
+
+/** A fetch that fails like a DNS or connection error. */
+export function failingFetch(): typeof fetch {
+  const stub = (): Promise<Response> => Promise.reject(new TypeError("Network connection lost."));
+  return stub;
+}
+
+/** A fetch that must never be called. */
+export function noFetch(): typeof fetch {
+  const stub = (): Promise<Response> =>
+    Promise.reject(new Error("network disabled in tests: unexpected fetch"));
+  return stub;
+}
+
+/** In-memory `ResponseCache`. Keeps bodies as text so entries can be read many times. */
+export class MemoryCache implements ResponseCache {
+  readonly entries = new Map<string, { body: string; init: ResponseInit }>();
+  readonly puts: string[] = [];
+  readonly matches: string[] = [];
+
+  match(key: string): Promise<Response | undefined> {
+    this.matches.push(key);
+    const entry = this.entries.get(key);
+    return Promise.resolve(entry === undefined ? undefined : new Response(entry.body, entry.init));
+  }
+
+  async put(key: string, response: Response): Promise<void> {
+    this.puts.push(key);
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+    this.entries.set(key, {
+      body: await response.text(),
+      init: { status: response.status, headers },
+    });
+  }
+
+  /** The stored Cache-Control of `key`, if any. */
+  cacheControl(key: string): string | undefined {
+    const headers = this.entries.get(key)?.init.headers as Record<string, string> | undefined;
+    return headers?.["cache-control"];
+  }
+}
+
+/** A cache whose every call fails. */
+export const brokenCache: ResponseCache = {
+  match: () => Promise.reject(new Error("cache down")),
+  put: () => Promise.reject(new Error("cache down")),
+};
+
+/** A fixed clock. */
+export function fixedClock(iso: string): () => Date {
+  return () => new Date(iso);
+}

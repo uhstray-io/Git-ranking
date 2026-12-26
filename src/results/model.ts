@@ -1,19 +1,16 @@
 /**
  * View model for the repository results page (`renderResultsPage`, src/results/render.ts).
  *
- * This is a design draft: today only the dev-only previews (src/preview/) build these models,
- * from sample fixtures. The production repo page still renders `RankingOutcome`s through
- * `renderRepo` (src/pages.ts). The model extends the outcome shape from src/rankings/types.ts:
- * same `source` info and status names, plus what a result card needs to show (what was
- * measured, several metrics per source, scope, freshness, license and attribution) and a
- * `pending` state.
+ * Built two ways: the live repo page builds it from the registry's `RankingOutcome`s
+ * (`buildResultsPage`, src/results/build.ts), and the dev-only previews (src/preview/) from
+ * sample fixtures. Ranking sources declare their facts with the types below (`SourceInfo`,
+ * `Metric`, `Cadence`, ...), see src/rankings/types.ts.
  *
  * The model holds facts only. Everything derived from them (the "At a glance" highlights, the
  * card order, whether data is stale) is computed by the pure rules in src/results/rules.ts, so
  * no model can hand-pick a highlight or mark data stale by hand.
  */
 import type { RepoRef } from "../github";
-import type { RankingSourceInfo } from "../rankings/types";
 
 /** Everything `renderResultsPage` needs. Plain data: no functions, safe to serialize. */
 export interface ResultsPageModel {
@@ -30,6 +27,8 @@ export interface ResultsPageModel {
    * banner. Required, so a model can never omit the decision.
    */
   readonly sample: boolean;
+  /** Plain-text note under the summary line, e.g. how many sources are connected so far. */
+  readonly coverageNote?: string;
 }
 
 /** Repository header. Everything except owner/repo is optional (it needs a GitHub lookup). */
@@ -41,7 +40,13 @@ export interface RepoSummary extends RepoRef {
 }
 
 /** A source plus how it must be credited. */
-export interface SourceInfo extends RankingSourceInfo {
+export interface SourceInfo {
+  /** Stable, URL-safe identifier, e.g. "example-list". Never reuse or rename. */
+  readonly id: string;
+  /** Human-readable name shown in the UI. */
+  readonly name: string;
+  /** Public URL of the ranking/list itself. */
+  readonly homepage: string;
   /** Terms the data comes under. Required, so every source states one, even "not stated". */
   readonly license: SourceLicense;
   /**

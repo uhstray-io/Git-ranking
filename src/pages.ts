@@ -4,12 +4,11 @@
  * go through `escapeHtml`.
  *
  * Styling lives in public/styles.css. Pages share `layout()` (header, footer)
- * and a small set of classes (`card`, `badge`, `eyebrow`, ...) so the future
- * repo results page can reuse the homepage's visual language.
+ * and a small set of classes (`card`, `badge`, `eyebrow`, ...) that the repo
+ * results page (src/results/render.ts) reuses.
  */
-import { githubUrl, type RepoRef } from "./github";
+import type { RepoRef } from "./github";
 import { escapeHtml } from "./html";
-import type { RankingOutcome } from "./rankings/types";
 import { LOOKUP_PARAM, LOOKUP_PATH } from "./router";
 
 export const SITE_NAME = "Git Ranking";
@@ -142,7 +141,7 @@ function renderHowItWorks(): string {
   return `<section class="section" aria-labelledby="how-title">
 <div class="section-head">
 <h2 id="how-title" class="section-title">How it works</h2>
-<span class="badge badge-soon">Rankings coming soon</span>
+<span class="badge badge-soon">More sources coming soon</span>
 </div>
 <ol class="steps" role="list">
 <li class="card step">
@@ -161,7 +160,7 @@ function renderHowItWorks(): string {
 <p>Every position will name and link the site that published it, so you can check the source.</p>
 </li>
 </ol>
-<p class="notice">No ranking sites are connected yet. Repository pages work today, but show no rankings until the first sources are added.</p>
+<p class="notice">One ranking site is connected so far: Rising Repos, which tracks repositories gaining stars faster than their own pace predicts. More sources are coming.</p>
 </section>`;
 }
 
@@ -186,41 +185,6 @@ export function lookupErrorMessage(query: string): string {
   if (trimmed === "") return "Enter a GitHub repository link, like https://github.com/owner/repo.";
   const shown = trimmed.length > 100 ? `${trimmed.slice(0, 100)}…` : trimmed;
   return `“${shown}” doesn’t look like a GitHub repository. Use a link like https://github.com/owner/repo, or owner/repo.`;
-}
-
-function renderOutcome(outcome: RankingOutcome): string {
-  const name = `<a href="${escapeHtml(outcome.source.homepage)}">${escapeHtml(outcome.source.name)}</a>`;
-  switch (outcome.status) {
-    case "ranked": {
-      const outOf = outcome.entry.outOf === undefined ? "" : ` of ${outcome.entry.outOf}`;
-      return `<li class="card result">${name}: #${outcome.entry.rank}${outOf}</li>`;
-    }
-    case "unranked":
-      return `<li class="card result">${name}: not listed</li>`;
-    case "error":
-      return `<li class="card result">${name}: unavailable</li>`;
-  }
-}
-
-export function renderRepo(repo: RepoRef, outcomes: readonly RankingOutcome[]): string {
-  const fullName = `${repo.owner}/${repo.repo}`;
-  const list =
-    outcomes.length === 0
-      ? `<div class="card empty-state">
-<span class="badge badge-soon">Coming soon</span>
-<p class="empty-state-title">No ranking sources are connected yet.</p>
-<p>When they are, this page will list each ranking site, this repository's position on it, and a link to the source.</p>
-</div>`
-      : `<ul class="results" role="list">\n${outcomes.map(renderOutcome).join("\n")}\n</ul>`;
-  return layout(
-    { title: `${fullName} · ${SITE_NAME}`, description: `Where ${fullName} ranks across the web.` },
-    `<section class="page-head">
-<p class="eyebrow">Repository</p>
-<h1>${escapeHtml(fullName)}</h1>
-<p class="page-lede">Rankings for <a href="${escapeHtml(githubUrl(repo))}">${escapeHtml(fullName)}</a> on GitHub.</p>
-</section>
-${list}`,
-  );
 }
 
 export function renderNotFound(): string {

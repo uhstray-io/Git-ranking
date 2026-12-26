@@ -1,12 +1,12 @@
 /**
  * Server-rendered repository results page, from a `ResultsPageModel` (src/results/model.ts).
  *
- * Design draft: only the dev-only previews (src/preview/) use it so far. Same rules as
- * src/pages.ts: no framework, every interpolated value goes through `escapeHtml`, and nothing
- * the CSP would block (no scripts, no inline styles; the score bar is an SVG with plain
- * attributes). What to highlight, the card order and staleness come from the pure rules in
- * src/results/rules.ts, measured against the model's `generatedAt`. Styles: the "Results page"
- * section of public/styles.css.
+ * Used by the live repo page (model from `buildResultsPage`, src/results/build.ts) and the
+ * dev-only previews (src/preview/). Same rules as src/pages.ts: no framework, every
+ * interpolated value goes through `escapeHtml`, and nothing the CSP would block (no scripts,
+ * no inline styles; the score bar is an SVG with plain attributes). What to highlight, the card
+ * order and staleness come from the pure rules in src/results/rules.ts, measured against the
+ * model's `generatedAt`. Styles: the "Results page" section of public/styles.css.
  */
 import { githubUrl } from "../github";
 import { escapeHtml } from "../html";
@@ -133,7 +133,11 @@ function renderSummaryLine(model: ResultsPageModel): string {
   if (unranked > 0) parts.push(`${integer.format(unranked)} not ranked`);
   if (pending > 0) parts.push(`${integer.format(pending)} still checking`);
   if (errors > 0) parts.push(`${integer.format(errors)} unavailable`);
-  return `<p class="summary-line">${parts.join(" &middot; ")} &middot; checked ${timeElement(model.generatedAt)}</p>`;
+  const note =
+    model.coverageNote === undefined
+      ? ""
+      : `\n<p class="summary-line summary-coverage">${escapeHtml(model.coverageNote)}</p>`;
+  return `<p class="summary-line">${parts.join(" &middot; ")} &middot; checked ${timeElement(model.generatedAt)}</p>${note}`;
 }
 
 function renderHighlight(h: Highlight): string {
@@ -388,13 +392,22 @@ ${result.metrics.map(renderMetric).join("\n")}
 <footer class="result-foot">${renderFreshness(result.freshness, result.source, now, stale)}${renderCredit(result.source)}${entry}</footer>`;
 }
 
-function renderCardBody(result: CardResult, now: string, stale: boolean): string {
+function renderCardBody(
+  result: CardResult,
+  now: string,
+  stale: boolean,
+  otherSources: boolean,
+): string {
   switch (result.status) {
     case "ranked":
       return renderRankedBody(result, now, stale);
-    case "error":
+    case "error": {
+      const unaffected = otherSources
+        ? "<span>Other sources on this page are unaffected.</span>"
+        : "<span>Try again later.</span>";
       return `<p class="result-message result-message-error">${escapeHtml(result.message)}</p>
-<footer class="result-foot"><span>Other sources on this page are unaffected.</span>${renderCredit(result.source)}</footer>`;
+<footer class="result-foot">${unaffected}${renderCredit(result.source)}</footer>`;
+    }
     case "pending": {
       const note =
         result.note === undefined
@@ -407,14 +420,14 @@ function renderCardBody(result: CardResult, now: string, stale: boolean): string
   }
 }
 
-function renderCard(result: CardResult, now: string): string {
+function renderCard(result: CardResult, now: string, otherSources: boolean): string {
   const id = cardId(result.source.id);
   const headingId = `${id}-name`;
   const stale = isStaleResult(result, now);
   const busy = result.status === "pending" ? ` aria-busy="true"` : "";
   return `<li><article class="card result-card result-${result.status}${stale ? " result-stale" : ""}" id="${escapeHtml(id)}" aria-labelledby="${escapeHtml(headingId)}"${busy}>
 ${renderCardHead(result, headingId, stale)}
-${renderCardBody(result, now, stale)}
+${renderCardBody(result, now, stale, otherSources)}
 </article></li>`;
 }
 
@@ -442,6 +455,20 @@ function renderNotListed(unranked: readonly UnrankedResult[], now: string): stri
 </article></li>`;
 }
 
+/** Why nothing is ranked: no sources, sources that could not answer, or none list the repo. */
+function emptyStateText(ordered: OrderedResults, total: number): string {
+  if (total === 0) return "No ranking sources were checked.";
+  const usual =
+    "That is normal for smaller or newer projects: most rankings only cover the top few hundred or thousand repositories.";
+  if (ordered.unranked.length === 0) {
+    return total === 1
+      ? "The only source could not be checked right now, so this says nothing about the repository yet."
+      : "None of the sources could be checked right now, so this says nothing about the repository yet.";
+  }
+  if (total === 1) return `The only source checked doesn’t list it. ${usual}`;
+  return `None of the ${integer.format(total)} sources checked list it. ${usual}`;
+}
+
 function renderResults(model: ResultsPageModel, ordered: OrderedResults): string {
   const now = model.generatedAt;
   const fullName = `${model.repo.owner}/${model.repo.repo}`;
@@ -450,11 +477,11 @@ function renderResults(model: ResultsPageModel, ordered: OrderedResults): string
   const empty = anyRanked
     ? ""
     : `<div class="card empty-state">
-<p class="empty-state-title">${escapeHtml(fullName)} isn’t ranked by any source yet.</p>
-<p>${total === 0 ? "No ranking sources were checked." : `None of the ${integer.format(total)} ${total === 1 ? "source" : "sources"} checked list it. That is normal for smaller or newer projects: most rankings only cover the top few hundred or thousand repositories.`}</p>
+<p class="empty-state-title">${escapeHtml(fullName)} ${total > 0 && ordered.unranked.length === 0 ? "couldn’t be checked right now." : "isn’t ranked by any source yet."}</p>
+<p>${emptyStateText(ordered, total)}</p>
 </div>\n`;
   const cards = [...ordered.ranked, ...ordered.stale, ...ordered.other].map((r) =>
-    renderCard(r, now),
+    renderCard(r, now, total > 1),
   );
   const notListed = renderNotListed(ordered.unranked, now);
   if (notListed !== "") cards.push(notListed);

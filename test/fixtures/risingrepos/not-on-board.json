@@ -1,0 +1,18 @@
+{
+  "note": "Never on a board: 404 with a Markdown explanation, even with format=json. Verbatim.",
+  "recordedAt": "2026-12-26",
+  "request": {
+    "url": "https://risingrepos.com/api/repo/octocat/hello-world?format=json",
+    "headers": {
+      "user-agent": "GitRanking/0.1 (+https://gitranking.com)",
+      "accept": "application/json"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/markdown; charset=utf-8"
+    },
+    "body": "No repository named octocat/hello-world has been on a board. A repository is listed under the name it had on its last board, and a search finds it by a word of that name: https://risingrepos.com/api/search?q=hello-world\n"
+  }
+}

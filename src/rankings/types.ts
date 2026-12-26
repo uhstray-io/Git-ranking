@@ -53,6 +53,11 @@ export interface RankingEntry {
   readonly asOf: string;
   /** Extra context shown on the card. Plain text. */
   readonly note?: string;
+  /**
+   * The owner and name as the source lists them (its casing). A ranked page names this
+   * spelling as its canonical URL when it is the same repo (src/outcome.ts `canonicalRepo`).
+   */
+  readonly listedAs?: RepoRef;
 }
 
 /** What one source said about one repo. Failures are thrown instead (see `lookup`). */

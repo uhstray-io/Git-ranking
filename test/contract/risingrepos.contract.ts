@@ -12,13 +12,13 @@ import {
   checkAnswerShape,
   parseRepoAnswerText,
   risingRepos,
-  USER_AGENT,
+  userAgent,
 } from "../../src/rankings/sources/risingrepos";
 import { MemoryCache, RECORDINGS, type Recording } from "../support";
 
 async function live(recording: Recording): Promise<Response> {
   return fetch(recording.request.url, {
-    headers: { "user-agent": USER_AGENT, accept: "application/json" },
+    headers: { "user-agent": userAgent(env.PUBLIC_ORIGIN), accept: "application/json" },
     redirect: "manual",
   });
 }

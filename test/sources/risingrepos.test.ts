@@ -17,7 +17,7 @@ import {
   REQUIRED_FIELDS,
   risingRepos,
   toEntry,
-  USER_AGENT,
+  userAgent,
 } from "../../src/rankings/sources/risingrepos";
 import type { RankingLookupContext, ResponseCache } from "../../src/rankings/types";
 import {
@@ -275,6 +275,7 @@ describe("Rising Repos: mapping to metrics", () => {
       entryUrl: "https://risingrepos.com/api/go/datalab-to/lift",
       asOf: NOW,
       note: "A rank is a position on one day's board of repositories gaining stars faster than their own pace predicts, not a ranking by total stars. First on a board Oct 4, 2026.",
+      listedAs: { owner: "datalab-to", repo: "lift" },
     });
   });
 
@@ -315,6 +316,11 @@ describe("Rising Repos: mapping to metrics", () => {
 });
 
 describe("Rising Repos: lookup over a stubbed network", () => {
+  it("names the site from PUBLIC_ORIGIN in its User-Agent", () => {
+    expect(userAgent("https://gitranking.com")).toBe("GitRanking/0.1 (+https://gitranking.com)");
+    expect(userAgent("https://example.test/")).toBe("GitRanking/0.1 (+https://example.test)");
+  });
+
   it("sends one identified JSON request with a timeout signal", async () => {
     const { fetch, calls } = stubFetch(() => replay(RECORDINGS.onBoardSingle));
     const result = await risingRepos.lookup(flask, context(fetch));
@@ -323,7 +329,10 @@ describe("Rising Repos: lookup over a stubbed network", () => {
     const [call] = calls;
     expect(call?.url).toBe("https://risingrepos.com/api/repo/pallets/flask?format=json");
     const headers = new Headers(call?.init?.headers);
-    expect(headers.get("user-agent")).toBe(USER_AGENT);
+    expect(headers.get("user-agent")).toBe(userAgent(env.PUBLIC_ORIGIN));
+    expect(headers.get("user-agent")).toBe(
+      `GitRanking/0.1 (+${new URL(env.PUBLIC_ORIGIN).origin})`,
+    );
     expect(headers.get("accept")).toBe("application/json");
     expect(call?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(call?.init?.redirect).toBe("manual");
@@ -335,7 +344,11 @@ describe("Rising Repos: lookup over a stubbed network", () => {
     expect(calls[0]?.url).toBe("https://risingrepos.com/api/repo/pallets/flask?format=json");
     expect(result).toMatchObject({
       status: "ranked",
-      entry: { entryUrl: "https://risingrepos.com/api/go/pallets/flask", asOf: NOW },
+      entry: {
+        entryUrl: "https://risingrepos.com/api/go/pallets/flask",
+        asOf: NOW,
+        listedAs: { owner: "pallets", repo: "flask" },
+      },
     });
   });
 

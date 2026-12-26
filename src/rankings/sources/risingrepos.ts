@@ -31,8 +31,13 @@ import type {
 
 export const RISING_REPOS_ORIGIN = "https://risingrepos.com";
 
-/** Identifies Git Ranking to upstreams (Rising Repos refuses some anonymous clients). */
-export const USER_AGENT = "GitRanking/0.1 (+https://gitranking.com)";
+/**
+ * Identifies Git Ranking to upstreams (Rising Repos refuses some anonymous clients), e.g.
+ * "GitRanking/0.1 (+https://gitranking.com)". The site URL comes from PUBLIC_ORIGIN.
+ */
+export function userAgent(publicOrigin: string): string {
+  return `GitRanking/0.1 (+${new URL(publicOrigin).origin})`;
+}
 
 /** How long one upstream request may take before the source counts as unavailable. */
 export const DEFAULT_TIMEOUT_MS = 3000;
@@ -266,11 +271,13 @@ export function toEntry(repo: RisingReposRepo, fetchedAt: string): RankingEntry 
     label: history.length === 1 ? "day on a board" : "days on a board",
   });
   const first = history[0];
+  const [owner = "", name = ""] = repo.fullName.split("/");
   return {
     metrics,
     entryUrl: entryUrl(repo.fullName),
     asOf: fetchedAt,
     note: `A rank is a position on one day's board of repositories gaining stars faster than their own pace predicts, not a ranking by total stars. First on a board ${formatDay(first.day)}.`,
+    listedAs: { owner, repo: name },
   };
 }
 
@@ -308,7 +315,7 @@ async function fetchAnswer(
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const response = await ctx.fetch(url, {
-      headers: { "user-agent": USER_AGENT, accept: "application/json" },
+      headers: { "user-agent": userAgent(ctx.env.PUBLIC_ORIGIN), accept: "application/json" },
       redirect: "manual",
       signal,
     });

@@ -1552,6 +1552,16 @@ p {
     padding-left: 0;
   }
 
+  /* An odd last figure spans both columns. */
+  .figures li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    border-left: 0;
+  }
+
+  .figures li:last-child:nth-child(odd) .figure {
+    padding-left: 0;
+  }
+
   .entry,
   .entries > li:only-child .not-listed {
     grid-template-columns: 1fr;

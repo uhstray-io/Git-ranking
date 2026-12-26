@@ -323,9 +323,9 @@ The user sets up the token and secrets once (README "Deploying"). Agents never d
     "Sources & licenses" (notes in page order, each with a link back to its card).
   - _Top 3:_ rank metrics at positions 1–3 get a "Top 3" marker (`isTopRank`,
     `src/results/render.ts`); nothing else is marked.
-  - _Mobile:_ below 960 px the columns stack (figures two per row); below 640 px figure lines
-    stack value over label, the masthead keeps only the live-source link. No collapsible
-    sections.
+  - _Mobile:_ below 960 px the columns stack (figures two per row, an odd last figure spans
+    both); below 640 px figure lines stack value over label and the masthead keeps only the
+    live-source link. No collapsible sections.
   - The header "Preview" badge and the footer "More ranking sources are coming soon." copy
     stay. Live pages add "Only 1 ranking source is connected so far; more are coming." under
     the summary line and never show the "Sample data" banner.
